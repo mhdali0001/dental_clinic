@@ -538,10 +538,10 @@ try {
 
         <!-- Edit Payment Form -->
         <?php if ($payment_to_edit): ?>
-            <?php $field_class = 'w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent'; ?>
-            <div class="bg-white rounded-lg shadow-lg p-8 mb-8 fade-in" id="editPayment" style="scroll-margin-top: 84px;">
-                <h3 class="text-2xl font-bold text-gray-800 mb-1">
-                    <i class="fas fa-edit text-green-600 ml-2"></i>
+            <?php $field_class = 'edsm-field'; ?>
+            <div class="edsm-card mb-6 fade-in" id="editPayment" style="scroll-margin-top: 84px;">
+                <h3 class="edsm-card-title">
+                    <i class="fas fa-edit"></i>
                     تعديل الدفعة - <?= htmlspecialchars($payment_to_edit['patient_name']) ?>
                 </h3>
                 <p class="text-sm text-gray-500 mb-6">تاريخ الدفعة: <?= date('d/m/Y H:i', strtotime($payment_to_edit['payment_date'])) ?></p>
@@ -551,7 +551,7 @@ try {
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div class="md:col-span-2">
-                            <label for="editTreatment" class="block text-gray-700 font-semibold mb-2">العلاج *</label>
+                            <label for="editTreatment" class="edsm-label">العلاج *</label>
                             <select name="treatment_id" id="editTreatment" required class="<?= $field_class ?>">
                                 <?php if (!$payment_to_edit['treatment_id']): ?>
                                     <option value=""><?= $edit_treatments ? 'اختر العلاج...' : 'لا يوجد علاج مسجل لهذا المريض' ?></option>
@@ -565,13 +565,13 @@ try {
                             </select>
                         </div>
                         <div>
-                            <label for="editAmount" class="block text-gray-700 font-semibold mb-2">المبلغ *</label>
+                            <label for="editAmount" class="edsm-label">المبلغ *</label>
                             <input type="text" inputmode="decimal" name="amount" id="editAmount" data-money required autocomplete="off"
                                    dir="ltr" style="text-align: right;"
                                    value="<?= htmlspecialchars($payment_to_edit['amount']) ?>" class="<?= $field_class ?>">
                         </div>
                         <div>
-                            <label for="editMethod" class="block text-gray-700 font-semibold mb-2">طريقة الدفع *</label>
+                            <label for="editMethod" class="edsm-label">طريقة الدفع *</label>
                             <select name="payment_method" id="editMethod" required class="<?= $field_class ?>">
                                 <?php foreach ($payment_methods as $value => $label): ?>
                                     <option value="<?= $value ?>" <?= $payment_to_edit['payment_method'] === $value ? 'selected' : '' ?>><?= $label ?></option>
@@ -579,29 +579,29 @@ try {
                             </select>
                         </div>
                         <div>
-                            <label for="editDate" class="block text-gray-700 font-semibold mb-2">تاريخ الدفعة *</label>
+                            <label for="editDate" class="edsm-label">تاريخ الدفعة *</label>
                             <input type="date" name="payment_date" id="editDate" required max="<?= $today ?>"
                                    value="<?= htmlspecialchars($edit_payment_date) ?>" class="<?= $field_class ?>">
                         </div>
                         <div>
-                            <label for="editReceipt" class="block text-gray-700 font-semibold mb-2">رقم الإيصال</label>
+                            <label for="editReceipt" class="edsm-label">رقم الإيصال</label>
                             <input type="text" name="receipt_number" id="editReceipt" maxlength="50"
                                    value="<?= htmlspecialchars($payment_to_edit['receipt_number'] ?? '') ?>" class="<?= $field_class ?>">
                         </div>
                         <div class="md:col-span-2">
-                            <label for="editNotes" class="block text-gray-700 font-semibold mb-2">ملاحظات</label>
-                            <textarea name="notes" id="editNotes" rows="3" class="<?= $field_class ?>"><?= htmlspecialchars($payment_to_edit['notes'] ?? '') ?></textarea>
+                            <label for="editNotes" class="edsm-label">ملاحظات</label>
+                            <textarea name="notes" id="editNotes" rows="3" class="<?= $field_class ?>" style="height: auto; padding: 10px 12px;"><?= htmlspecialchars($payment_to_edit['notes'] ?? '') ?></textarea>
                         </div>
                     </div>
 
-                    <div class="flex space-x-4 space-x-reverse pt-4">
+                    <div class="flex flex-wrap gap-3">
                         <button type="submit"
-                                class="flex-1 bg-green-500 hover:bg-green-600 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center">
-                            <i class="fas fa-save ml-2"></i>
+                                class="edsm-btn edsm-btn-navy edsm-btn-lg">
+                            <i class="fas fa-save"></i>
                             حفظ التعديلات
                         </button>
                         <a href="<?= htmlspecialchars($payment_back_url) ?>"
-                           class="flex-1 bg-gray-300 hover:bg-gray-400 text-gray-700 font-semibold py-3 px-4 rounded-lg transition duration-200 text-center">
+                           class="edsm-btn edsm-btn-ghost edsm-btn-lg">
                             إلغاء
                         </a>
                     </div>
