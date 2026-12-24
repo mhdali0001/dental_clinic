@@ -394,3 +394,114 @@
     .tx .tooth { animation: none; }
     .tx .td-hero-icon, .tx .td-patient .av, .tx .mini i, .tx .td-paybar i, .tx .tooth.on .crown { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ==========================================================================
+   صفحة العلاج على الهاتف (#treatmentForm فقط، لا تمس صفحة التفاصيل ولا الشاشات الكبيرة)
+   شريط الخطوات يبنيه assets/js/treatment-mobile.js
+   ========================================================================== */
+.tx .tx-steps { display: none; }
+
+@media screen and (max-width: 767px) {
+    #treatmentForm { gap: 12px; padding-bottom: 96px; }
+    #treatmentForm .card, #treatmentForm .dc { padding: 16px 14px; border-radius: 18px; border-color: #E3ECF2; box-shadow: 0 6px 20px rgba(15, 60, 80, .06); }
+    #treatmentForm section, #treatmentForm .dc { scroll-margin-top: 52px; } /* يضاف إلى scroll-padding (ارتفاع الشريط العلوي) */
+    #treatmentForm .col, #treatmentForm .work { gap: 12px; }
+    #treatmentForm .card-title { font-size: 1rem; margin-bottom: 14px; }
+    #treatmentForm .card-title i { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--accent-soft); font-size: .9rem; }
+    #treatmentForm .field, #treatmentForm .select { min-height: 46px; border-radius: 12px; }
+    #treatmentForm textarea.field { min-height: 76px; }
+
+    /* ---------- شريط الخطوات ---------- */
+    #treatmentForm .tx-steps {
+        display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+        position: sticky; top: calc(var(--m-top, 60px) + 6px); z-index: 30;
+        margin: 0 -4px; padding: 6px; border-radius: 16px;
+        background: rgba(255, 255, 255, .95); border: 1px solid #E3ECF2; box-shadow: 0 8px 20px rgba(15, 60, 80, .10);
+    }
+    #treatmentForm .tx-steps::-webkit-scrollbar { display: none; }
+    #treatmentForm .tx-steps button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border: 0; border-radius: 11px; background: transparent; color: var(--ink-2); font: inherit; font-size: .82rem; font-weight: 700; }
+    #treatmentForm .tx-steps button b { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: #EAF1F3; font-size: .7rem; }
+    #treatmentForm .tx-steps button.done b { background: #D8F0E4; color: #157347; }
+    #treatmentForm .tx-steps button.on { background: var(--accent); color: #fff; }
+    #treatmentForm .tx-steps button.on b { background: rgba(255, 255, 255, .25); color: #fff; }
+
+    /* ---------- المريض والإطباق ---------- */
+    #treatmentForm .patient-chip { border-radius: 14px; }
+    #treatmentForm .patient-chip .x { width: 40px; height: 40px; }
+    #treatmentForm .dent .pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: #EEF4F5; }
+    #treatmentForm .dent .pill span { height: 100%; padding: 8px 2px; border-color: transparent; background: transparent; text-align: center; font-size: .8rem; line-height: 1.4; }
+    #treatmentForm .dent .pill span small { display: block; margin: 0; font-size: .7rem; }
+    #treatmentForm .dent .pill input:checked + span { background: #fff; border-color: var(--accent); box-shadow: 0 2px 8px rgba(15, 60, 80, .12); }
+
+    /* ---------- مخطط الأسنان ---------- */
+    #treatmentForm .dc-head { margin-bottom: 12px; }
+    #treatmentForm .dc-head h2 { font-size: 1.05rem; }
+    #treatmentForm .dc-head p { font-size: .76rem; }
+    #treatmentForm .dc-body { gap: 12px; }
+    #treatmentForm .chart { margin: 0 -8px; padding: 6px 4px 10px; }
+    #treatmentForm .chart svg .side { display: none; }
+    #treatmentForm .chart svg .num { font-size: 18px; }
+    #treatmentForm .chart svg .jaw { font-size: 22px; }
+    #treatmentForm .legend { gap: 14px; font-size: .74rem; margin: 4px 0 10px; }
+    #treatmentForm .quads { gap: 6px; padding: 0 4px; }
+    #treatmentForm .quad { padding: 8px 10px; border-radius: 12px; min-height: 52px; }
+    #treatmentForm .quad b { display: block; font-size: .76rem; white-space: nowrap; }
+    #treatmentForm .quad small { font-size: .7rem; }
+    #treatmentForm .quad .cnt { padding: 1px 7px; font-size: .72rem; }
+    #treatmentForm .panel { position: static; padding: 0; border: 0; gap: 10px; }
+    #treatmentForm .panel h3 { font-size: .92rem; }
+    #treatmentForm .actions { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    #treatmentForm .actions .btn { min-height: 44px; padding: 6px 2px; font-size: .74rem; line-height: 1.35; }
+    #treatmentForm .list { flex-direction: row; flex-wrap: wrap; max-height: none; overflow: visible; }
+    #treatmentForm .list li { gap: 2px; padding: 4px; border-radius: 11px; }
+    #treatmentForm .list li .t { display: none; }
+    #treatmentForm .list .n { height: 30px; }
+    #treatmentForm .list .chip-x { width: 30px; height: 30px; }
+    #treatmentForm .list .empty { width: 100%; font-size: .8rem; text-align: center; }
+
+    /* ---------- نوع العلاج: مربعات ---------- */
+    #treatmentForm .types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    #treatmentForm .type { flex-direction: column; justify-content: flex-start; gap: 8px; padding: 12px 4px; border-radius: 14px; text-align: center; }
+    #treatmentForm .type .ti { width: 42px; height: 42px; border-radius: 13px; font-size: 1.05rem; }
+    #treatmentForm .type b { font-size: .78rem; line-height: 1.45; }
+    #treatmentForm .type small { display: none; }
+    #treatmentForm .type[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--accent) inset; }
+    #treatmentForm .types:has(.type:disabled) { grid-template-columns: 1fr; }
+    #treatmentForm .opt { min-height: 56px; border-radius: 14px; }
+    #treatmentForm .opt input { width: 22px; height: 22px; }
+
+    /* ---------- التكلفة والدفعة ---------- */
+    #treatmentForm .total { flex-direction: column; align-items: stretch; gap: 8px; }
+    #treatmentForm .total > span { text-align: center; }
+    #treatmentForm .total .total-box .field { flex: 1; width: auto; min-width: 0; min-height: 56px; text-align: center; font-size: 1.6rem !important; }
+    #treatmentForm .cost-row .field { min-height: 42px; text-align: center; }
+    #treatmentForm .seg3 .pill span { border-radius: 12px; font-size: .8rem; padding: 10px 2px; }
+    #treatmentForm .pay-amount .total-box { width: 100%; }
+    #treatmentForm .pay-amount .total-box .field { flex: 1; width: auto; min-width: 0; font-size: 1.3rem !important; text-align: center; }
+    #treatmentForm .pay-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; }
+    #treatmentForm .pay-quick .btn { min-height: 40px; }
+    #treatmentForm .pay-methods .pill span { min-height: 46px; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 12px; font-size: .8rem; }
+    #treatmentForm .seg2 .pill span { min-height: 44px; display: grid; place-items: center; border-radius: 12px; font-size: .8rem; }
+    #treatmentForm details.more summary { min-height: 48px; }
+
+    /* ---------- المراحل ---------- */
+    #treatmentForm .stages .btn { min-height: 44px; }
+
+    /* ---------- شريط الحفظ: صف واحد ---------- */
+    #treatmentForm .savebar { border-radius: 18px 18px 0 0; box-shadow: 0 -8px 24px rgba(15, 60, 80, .12); }
+    #treatmentForm .savebar-in { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; }
+    #treatmentForm .savebar .sum { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: .74rem; }
+    #treatmentForm .savebar .sum > span:not(.err):not([style]):first-child:not(:only-child) { display: none; }
+    #treatmentForm .savebar .sum > span:last-child:not(:first-child) { margin-inline-start: auto; }
+    #treatmentForm .savebar .sum > span:last-child:not(:first-child) b { color: var(--accent); font-size: .92rem; }
+    #treatmentForm .savebar .btn { flex: 1 1 0; min-width: 0; min-height: 46px; padding: 4px 6px; border-radius: 13px; font-size: .8rem; line-height: 1.35; text-align: center; }
+    #treatmentForm .savebar a.btn { flex: 0 0 46px; font-size: 0; }
+    #treatmentForm .savebar a.btn::before { content: '✕'; font-size: 1rem; }
+    #treatmentForm .savebar-in > :last-child:nth-child(even) { grid-column: auto; }
+}
+
+@media screen and (max-width: 767px) {
+    /* أعمدة لا تتسع أكثر من الشاشة مهما طال محتواها */
+    #treatmentForm .work, #treatmentForm .patient-row, #treatmentForm .grid2, #treatmentForm .dc-body { grid-template-columns: minmax(0, 1fr); }
+    #treatmentForm > *, #treatmentForm .work > *, #treatmentForm .col > * { min-width: 0; }
+}

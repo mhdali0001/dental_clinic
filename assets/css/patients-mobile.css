@@ -1,0 +1,82 @@
+/* صفحة مرضى الطبيب (doctor/patients.php) على الهاتف. خارج @media لا يوجد إلا إخفاء عناصر الهاتف. */
+.pt-page .pt-only { display: none; }
+
+@media screen and (max-width: 767px) {
+    .pt-page .pt-wide, .pt-page .pt-desk { display: none; }
+    .pt-page .pt-only { display: inline; }
+
+    /* ---------- ترتيب الأقسام: الإحصاءات ثم القائمة ثم أحدث المرضى ---------- */
+    .pt-page.max-w-7xl { padding: 14px 12px 8px; }
+    .pt-page .pt-layout { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+    .pt-page .pt-aside { display: contents; }
+    .pt-page .pt-aside > * { margin: 0; }
+    .pt-page .pt-stats { order: 1; }
+    .pt-page .pt-list { order: 2; min-width: 0; }
+    .pt-page .pt-latest { order: 3; }
+
+    /* ---------- الإحصاءات: ثلاثة مربعات ---------- */
+    .pt-page .pt-stats.edsm-card { padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; }
+    .pt-page .pt-stats > h3 { display: none; }
+    .pt-page .edsm-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .pt-page .edsm-summary-row { display: flex; flex-direction: column-reverse; align-items: center; justify-content: flex-end; gap: 2px; padding: 10px 4px; border: 1px solid #E3ECF6; border-radius: 14px; background: #fff; text-align: center; box-shadow: 0 2px 8px rgba(11, 94, 215, .05); }
+    .pt-page .edsm-summary-row span { font-size: 11.5px; font-weight: 700; line-height: 1.4; color: #64748B; }
+    .pt-page .edsm-summary-row span i { display: none; }
+    .pt-page .edsm-summary-row strong { font-size: 20px; font-weight: 800; color: #0B5ED7; }
+
+    /* ---------- أدوات القائمة ---------- */
+    .pt-page .pt-list.edsm-card { padding: 0 !important; border: 0; background: none; box-shadow: none; overflow: visible; }
+    .pt-page .pt-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 12px; }
+    .pt-page .edsm-pills { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; overflow: visible; }
+    .pt-page .edsm-pills a { display: flex; justify-content: center; align-items: center; min-height: 40px; padding: 6px 4px; border: 1px solid #E3ECF6; border-radius: 12px; background: #fff; font-size: 13px; text-align: center; }
+    .pt-page .edsm-pills a.active { background: #0B5ED7; border-color: #0B5ED7; color: #fff; }
+    .pt-page .pt-doctor { width: auto !important; min-width: 0; }
+    .pt-page .pt-doctor select { width: 100%; }
+    .pt-page .pt-buttons { display: contents; }
+    .pt-page .pt-export { justify-content: center; }
+    .pt-page .pt-add { grid-column: 1 / -1; justify-content: center; }
+
+    /* ---------- الجدول: شريط ترتيب ثم بطاقة لكل مريض ---------- */
+    .pt-page .edsm-table-wrap { border: 0; border-radius: 0; overflow: visible; }
+    .pt-page table, .pt-page thead, .pt-page tbody { display: block; width: 100%; }
+    .pt-page thead tr { display: flex; align-items: center; gap: 5px; margin-bottom: 10px; }
+    .pt-page thead tr::before { content: 'ترتيب:'; font-size: 12px; font-weight: 700; color: #64748B; }
+    .pt-page thead th { display: block; flex: 1 1 auto; padding: 0; border: 0; background: none; }
+    .pt-page thead th:nth-child(4), .pt-page thead th:nth-child(5), .pt-page thead th:nth-child(n+7) { display: none; }
+    .pt-page thead .edsm-sort { display: flex; justify-content: center; align-items: center; min-height: 34px; gap: 3px; padding: 0 4px; border: 1px solid #E3ECF6; border-radius: 999px; background: #fff; font-size: 11.5px; white-space: nowrap; }
+    .pt-page thead .edsm-sort.is-active { background: #E1EEFF; border-color: #A9CBF7; }
+
+    .pt-page tbody tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; margin-bottom: 10px; padding: 12px 12px 8px; border: 1px solid #E3ECF6; border-radius: 16px; background: #fff; box-shadow: 0 4px 14px rgba(11, 94, 215, .06); }
+    .pt-page tbody td:not(.pt-desk) { display: block; padding: 0; border: 0; background: none !important; }
+
+    .pt-page tbody td.pt-name { display: flex; align-items: flex-start; gap: 10px; flex: 0 0 100%; }
+    .pt-page .pt-avatar.pt-only { display: flex; flex: 0 0 44px; height: 44px; align-items: center; justify-content: center; border-radius: 14px; font-size: 18px; font-weight: 800; }
+    .pt-page .pt-avatar.is-male { background: #E1EEFF; color: #0B5ED7; }
+    .pt-page .pt-avatar.is-female { background: #F1E4FB; color: #9333C4; }
+    .pt-page .pt-id { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+    .pt-page .pt-id > a { flex: 0 0 100%; font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
+    .pt-page .pt-meta.pt-only { display: flex; flex-wrap: wrap; flex: 1 0 auto; font-size: 12.5px; color: #64748B; }
+    .pt-page .pt-meta span + span::before { content: '•'; margin: 0 5px; color: #CBD5E1; }
+    .pt-page .pt-balance { margin: 0; padding: 2px 8px; border-radius: 999px; background: #FEF2F2; font-weight: 700; white-space: nowrap; }
+
+    .pt-page tbody td.pt-phone { order: 1; flex: 1 1 auto; margin-top: 10px; text-align: right !important; }
+    .pt-page .pt-phone a { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px; border-radius: 10px; background: #F1F6FD; color: #0B3D78; font-size: 13.5px; font-weight: 700; }
+    .pt-page .pt-phone i.pt-only { font-size: 11px; color: #0B5ED7; }
+    .pt-page tbody td.pt-visit { order: 0; margin-top: 10px; font-size: 12.5px; font-weight: 700; color: #334155; }
+    .pt-page .pt-visit > .pt-only { font-weight: 400; color: #7B8AA0; }
+
+    .pt-page tbody td.pt-med { order: 2; flex: 0 0 100%; margin-top: 8px; }
+    .pt-page tbody td.pt-med.is-clear { display: none; }
+    .pt-page .pt-med .flex { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+    .pt-page .pt-med .edsm-med-icon { display: inline-flex; width: auto; height: auto; max-width: 100%; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+    .pt-page .pt-med .edsm-med-icon span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+
+    .pt-page tbody td.pt-actions { order: 3; flex: 0 0 100%; margin-top: 10px; padding-top: 6px; border-top: 1px solid #EEF2F7; }
+    .pt-page .edsm-actions-cell { gap: 0; }
+    .pt-page .edsm-actions-cell .edsm-icon-action { flex: 1; width: auto; height: 40px; gap: 7px; font-size: 14px; }
+    .pt-page .edsm-actions-cell .edsm-icon-action span { font-size: 13px; font-weight: 700; }
+    .pt-page .edsm-actions-cell .edsm-icon-action + .edsm-icon-action { border-inline-start: 1px solid #EEF2F7; border-radius: 0; }
+}
+
+@media screen and (max-width: 359px) {
+    .pt-page thead tr::before { display: none; }
+}

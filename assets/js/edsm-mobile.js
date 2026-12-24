@@ -37,7 +37,7 @@
     function text(el) { return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
     function labelTable(table) {
         var head = table.tHead && table.tHead.rows[table.tHead.rows.length - 1];
-        if (!head || head.cells.length < 4) return;
+        if (!head || head.cells.length < 4 || table.hasAttribute('data-no-cards')) return; // صفحة لها تصميم بطاقات خاص
         var labels = Array.prototype.map.call(head.cells, function (th) { return th.getAttribute('data-short') || text(th); });
         table.classList.add('m-cards');
         Array.prototype.forEach.call(table.querySelectorAll('tbody > tr, tfoot > tr'), function (tr) {

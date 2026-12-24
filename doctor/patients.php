@@ -193,21 +193,22 @@ function sortHeader($label, $key, $sort, $dir) {
     <title><?= $pageTitle ?> - عيادة الأسنان</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="../assets/css/patients-mobile.css?v=<?= filemtime(__DIR__ . '/../assets/css/patients-mobile.css') ?>" rel="stylesheet">
 </head>
 <body class="bg-gray-50">
     <?php include 'includes/doctor_header.php'; ?>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div class="pt-page max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <?php if (isset($error_message)): ?>
             <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg mb-5">
                 <i class="fas fa-exclamation-triangle ml-1"></i> <?= htmlspecialchars($error_message) ?>
             </div>
         <?php endif; ?>
 
-        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
+        <div class="pt-layout grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
             <!-- ================= الشريط الجانبي ================= -->
-            <aside class="space-y-6 order-2 lg:order-none">
-                <div class="edsm-card fade-in">
+            <aside class="pt-aside space-y-6 order-2 lg:order-none">
+                <div class="pt-stats edsm-card fade-in">
                     <h3 class="edsm-card-title" style="font-size: 17px; margin-bottom: 12px;">ملخص المرضى</h3>
                     <div class="edsm-summary" data-live-region="summary">
                         <a href="<?= htmlspecialchars(patientsUrl(['filter' => null, 'page' => null])) ?>" class="edsm-summary-row">
@@ -225,7 +226,7 @@ function sortHeader($label, $key, $sort, $dir) {
                     </div>
                 </div>
 
-                <div class="edsm-card fade-in">
+                <div class="pt-latest edsm-card fade-in">
                     <h3 class="edsm-card-title" style="font-size: 17px; margin-bottom: 8px;">أحدث المرضى المضافين</h3>
                     <?php if (empty($latest_patients)): ?>
                         <p class="text-sm text-gray-500 py-3">لا يوجد مرضى بعد</p>
@@ -248,14 +249,14 @@ function sortHeader($label, $key, $sort, $dir) {
             </aside>
 
             <!-- ================= قائمة المرضى ================= -->
-            <section class="edsm-card lg:col-span-3 order-1 lg:order-none fade-in" style="padding: 18px 20px 20px;" data-live-region="list">
-                <div class="flex flex-wrap items-center gap-3 mb-4">
+            <section class="pt-list edsm-card lg:col-span-3 order-1 lg:order-none fade-in" style="padding: 18px 20px 20px;" data-live-region="list">
+                <div class="pt-toolbar flex flex-wrap items-center gap-3 mb-4">
                     <nav class="edsm-pills" aria-label="تصفية المرضى">
                         <?php foreach ($filterLabels as $key => $label): ?>
                             <a href="<?= htmlspecialchars(patientsUrl(['filter' => $key, 'page' => null])) ?>" class="<?= $filter === $key ? 'active' : '' ?>"><?= $label ?></a>
                         <?php endforeach; ?>
                     </nav>
-                    <form method="GET" style="width: 200px;">
+                    <form method="GET" class="pt-doctor" style="width: 200px;">
                         <?php foreach (['search' => $search, 'filter' => $filter, 'sort' => $_GET['sort'] ?? '', 'dir' => $_GET['dir'] ?? ''] as $k => $v): ?>
                             <?php if ($v !== ''): ?><input type="hidden" name="<?= $k ?>" value="<?= htmlspecialchars($v) ?>"><?php endif; ?>
                         <?php endforeach; ?>
@@ -266,13 +267,13 @@ function sortHeader($label, $key, $sort, $dir) {
                             <?php endforeach; ?>
                         </select>
                     </form>
-                    <div class="flex flex-wrap gap-2" style="margin-inline-start: auto;">
+                    <div class="pt-buttons flex flex-wrap gap-2" style="margin-inline-start: auto;">
                         <?php if ($total_patients): ?>
-                            <a href="<?= htmlspecialchars(patientsUrl(['export' => 1, 'page' => null])) ?>" class="edsm-btn edsm-btn-lg edsm-btn-outline-green" title="ملف Excel بأسماء وأرقام المرضى المعروضين (<?= number_format($total_patients) ?>)">
-                                <i class="fas fa-file-excel"></i> تصدير الأسماء والأرقام
+                            <a href="<?= htmlspecialchars(patientsUrl(['export' => 1, 'page' => null])) ?>" class="pt-export edsm-btn edsm-btn-lg edsm-btn-outline-green" title="ملف Excel بأسماء وأرقام المرضى المعروضين (<?= number_format($total_patients) ?>)">
+                                <i class="fas fa-file-excel"></i> <span class="pt-wide">تصدير الأسماء والأرقام</span><span class="pt-only">Excel</span>
                             </a>
                         <?php endif; ?>
-                        <a href="../nurse/patients.php?action=add" class="edsm-btn edsm-btn-lg"><i class="fas fa-plus"></i> إضافة مريض جديد</a>
+                        <a href="../nurse/patients.php?action=add" class="pt-add edsm-btn edsm-btn-lg"><i class="fas fa-plus"></i> إضافة مريض جديد</a>
                     </div>
                 </div>
 
@@ -292,7 +293,7 @@ function sortHeader($label, $key, $sort, $dir) {
                     </div>
                 <?php else: ?>
                     <div class="edsm-table-wrap">
-                        <table class="edsm-table edsm-table-lg">
+                        <table class="edsm-table edsm-table-lg" data-no-cards>
                             <thead>
                                 <tr>
                                     <th><?= sortHeader('اسم المريض', 'name', $sort, $dir) ?></th>
@@ -313,39 +314,47 @@ function sortHeader($label, $key, $sort, $dir) {
                                     $hasAllergies = !empty($patient['allergies']);
                                     ?>
                                     <tr>
-                                        <td>
-                                            <a href="patient_profile.php?id=<?= $patient['id'] ?>" class="font-bold text-gray-800 hover:text-blue-600" data-hl><?= htmlspecialchars($patient['name']) ?></a>
-                                            <?php if ($patient['outstanding_balance'] > 0): ?>
-                                                <div class="text-xs text-red-600 mt-0.5" title="الرصيد المتبقي">
-                                                    <i class="fas fa-wallet"></i> <span class="edsm-num"><?= number_format($patient['outstanding_balance']) ?></span> ل.س
+                                        <td class="pt-name">
+                                            <span class="pt-only pt-avatar <?= $patient['gender'] === 'male' ? 'is-male' : 'is-female' ?>" aria-hidden="true"><?= htmlspecialchars(mb_substr(trim($patient['name']), 0, 1)) ?></span>
+                                            <div class="pt-id">
+                                                <a href="patient_profile.php?id=<?= $patient['id'] ?>" class="font-bold text-gray-800 hover:text-blue-600" data-hl><?= htmlspecialchars($patient['name']) ?></a>
+                                                <div class="pt-only pt-meta">
+                                                    <span><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></span>
+                                                    <?php if ($patient['age'] !== null): ?><span><?= (int)$patient['age'] ?> سنة</span><?php endif; ?>
+                                                    <span class="edsm-num">#<?= str_pad($patient['id'], 6, '0', STR_PAD_LEFT) ?></span>
                                                 </div>
-                                            <?php endif; ?>
+                                                <?php if ($patient['outstanding_balance'] > 0): ?>
+                                                    <div class="pt-balance text-xs text-red-600 mt-0.5" title="الرصيد المتبقي">
+                                                        <i class="fas fa-wallet"></i> <span class="edsm-num"><?= number_format($patient['outstanding_balance']) ?></span> ل.س
+                                                    </div>
+                                                <?php endif; ?>
+                                            </div>
                                         </td>
-                                        <td class="edsm-num"><?= str_pad($patient['id'], 6, '0', STR_PAD_LEFT) ?></td>
-                                        <td class="edsm-num"><?= $patient['age'] !== null ? (int)$patient['age'] : '—' ?></td>
-                                        <td><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></td>
-                                        <td class="edsm-num" dir="ltr" style="text-align: right;">
-                                            <a href="tel:<?= htmlspecialchars($patient['phone']) ?>" class="hover:text-blue-600" data-hl><?= htmlspecialchars($patient['phone']) ?></a>
+                                        <td class="pt-desk edsm-num"><?= str_pad($patient['id'], 6, '0', STR_PAD_LEFT) ?></td>
+                                        <td class="pt-desk edsm-num"><?= $patient['age'] !== null ? (int)$patient['age'] : '—' ?></td>
+                                        <td class="pt-desk"><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></td>
+                                        <td class="pt-phone edsm-num" dir="ltr" style="text-align: right;">
+                                            <a href="tel:<?= htmlspecialchars($patient['phone']) ?>" class="hover:text-blue-600"><i class="pt-only fas fa-phone-alt"></i> <span data-hl><?= htmlspecialchars($patient['phone']) ?></span></a>
                                         </td>
-                                        <td class="edsm-num"><?= $lastVisit ? date('d/m/Y', strtotime($lastVisit)) : '<span class="text-gray-400">—</span>' ?></td>
-                                        <td>
+                                        <td class="pt-visit edsm-num"><span class="pt-only">آخر زيارة</span> <?= $lastVisit ? date('d/m/Y', strtotime($lastVisit)) : '<span class="text-gray-400">—</span>' ?></td>
+                                        <td class="pt-med<?= !$hasHistory && !$hasAllergies ? ' is-clear' : '' ?>">
                                             <div class="flex items-center justify-center gap-1">
                                                 <?php if ($hasHistory): ?>
-                                                    <span class="edsm-med-icon is-red" title="التاريخ المرضي: <?= htmlspecialchars($patient['medical_history']) ?>"><i class="fas fa-heartbeat"></i></span>
+                                                    <span class="edsm-med-icon is-red" title="التاريخ المرضي: <?= htmlspecialchars($patient['medical_history']) ?>"><i class="fas fa-heartbeat"></i><span class="pt-only"><?= htmlspecialchars($patient['medical_history']) ?></span></span>
                                                 <?php endif; ?>
                                                 <?php if ($hasAllergies): ?>
-                                                    <span class="edsm-med-icon is-violet" title="الحساسية: <?= htmlspecialchars($patient['allergies']) ?>"><i class="fas fa-allergies"></i></span>
+                                                    <span class="edsm-med-icon is-violet" title="الحساسية: <?= htmlspecialchars($patient['allergies']) ?>"><i class="fas fa-allergies"></i><span class="pt-only">حساسية: <?= htmlspecialchars($patient['allergies']) ?></span></span>
                                                 <?php endif; ?>
                                                 <?php if (!$hasHistory && !$hasAllergies): ?>
                                                     <span class="edsm-med-icon is-green" title="لا توجد ملاحظات طبية"><i class="fas fa-shield-alt"></i></span>
                                                 <?php endif; ?>
                                             </div>
                                         </td>
-                                        <td>
+                                        <td class="pt-actions">
                                             <div class="edsm-actions-cell">
-                                                <a href="patient_profile.php?id=<?= $patient['id'] ?>" class="edsm-icon-action is-blue" title="ملف المريض"><i class="far fa-eye"></i></a>
-                                                <a href="patient_edit.php?id=<?= $patient['id'] ?>" class="edsm-icon-action is-blue" title="تعديل البيانات"><i class="fas fa-pen"></i></a>
-                                                <a href="treatment_new.php?patient_id=<?= $patient['id'] ?>" class="edsm-icon-action is-green" title="علاج جديد"><i class="fas fa-tooth"></i></a>
+                                                <a href="patient_profile.php?id=<?= $patient['id'] ?>" class="edsm-icon-action is-blue" title="ملف المريض"><i class="far fa-eye"></i><span class="pt-only">الملف</span></a>
+                                                <a href="patient_edit.php?id=<?= $patient['id'] ?>" class="edsm-icon-action is-blue" title="تعديل البيانات"><i class="fas fa-pen"></i><span class="pt-only">تعديل</span></a>
+                                                <a href="treatment_new.php?patient_id=<?= $patient['id'] ?>" class="edsm-icon-action is-green" title="علاج جديد"><i class="fas fa-tooth"></i><span class="pt-only">علاج جديد</span></a>
                                             </div>
                                         </td>
                                     </tr>

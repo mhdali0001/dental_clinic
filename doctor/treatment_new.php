@@ -930,6 +930,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
     <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
     <script src="../assets/js/money-input.js?v=<?= filemtime(__DIR__ . '/../assets/js/money-input.js') ?>"></script>
     <script src="../assets/js/dental-chart.js?v=<?= @filemtime(__DIR__ . '/../assets/js/dental-chart.js') ?: 1 ?>"></script>
+    <script src="../assets/js/treatment-mobile.js?v=<?= filemtime(__DIR__ . '/../assets/js/treatment-mobile.js') ?>" defer></script>
     <script>
     /* ================= صفحة العلاج (design/new-treatment.html) ================= */
     (function () {
