@@ -623,7 +623,10 @@ $currentPage = 'follow_ups';
                                     <td class="edsm-num"><?= $row['last_visit'] ? date('d/m/Y', strtotime($row['last_visit'])) : '—' ?></td>
                                     <td class="edsm-num font-bold"><?= date('d/m/Y', strtotime($row['follow_up_date'])) ?></td>
                                     <td>
-                                        <span class="edsm-fu-kind" title="<?= htmlspecialchars(trim(($row['follow_up_reason'] ?? '') . ($row['notes'] ? ' — ' . $row['notes'] : ''))) ?>"><?= htmlspecialchars($kind_label) ?></span>
+                                        <span class="edsm-fu-kind" title="<?= htmlspecialchars(trim((string)$row['follow_up_reason'])) ?>"><?= htmlspecialchars($kind_label) ?></span>
+                                        <?php if (trim((string)$row['notes']) !== ''): ?>
+                                            <div class="edsm-row-note"><i class="far fa-sticky-note"></i><?= htmlspecialchars(trim($row['notes'])) ?></div>
+                                        <?php endif; ?>
                                     </td>
                                     <td class="whitespace-nowrap"><?= htmlspecialchars(doctorLabel($row['doctor_name'], $row['doctor_role'])) ?></td>
                                     <td>
@@ -666,7 +669,7 @@ $currentPage = 'follow_ups';
         <input type="hidden" name="followup_id" id="fuStatusId" value="">
     </form>
 
-    <script src="../assets/js/patient-search.js"></script>
+    <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
     <script>
     (function () {
         const DAY_COUNTS = <?= json_encode($calendar_counts, JSON_FORCE_OBJECT) ?>;
@@ -708,7 +711,7 @@ $currentPage = 'follow_ups';
         function showPatient() {
             const o = patientSelect.value ? patientSelect.options[patientSelect.selectedIndex] : null;
             if (!o) { infoEl.className = 'edsm-picked is-empty'; infoEl.textContent = 'لم يتم اختيار مريض بعد'; return; }
-            showPicked(o.dataset.name, [o.dataset.phone, o.dataset.age ? o.dataset.age + ' سنة' : ''].filter(Boolean).join(' · '));
+            showPicked(o.dataset.name, [o.dataset.phone && '\u200E' + o.dataset.phone, o.dataset.age ? o.dataset.age + ' سنة' : ''].filter(Boolean).join(' · '));
         }
         function showPicked(name, meta) {
             infoEl.className = 'edsm-picked';
@@ -722,7 +725,8 @@ $currentPage = 'follow_ups';
         goBtn.className = 'edsm-search-go';
         goBtn.setAttribute('aria-label', 'بحث عن مريض');
         goBtn.innerHTML = '<i class="fas fa-search"></i>';
-        goBtn.addEventListener('click', () => search.input.focus());
+        goBtn.addEventListener('mousedown', e => e.preventDefault()); // خروج التركيز من الخانة يمسح النص المكتوب
+        goBtn.addEventListener('click', () => search.show());
         search.input.parentNode.appendChild(goBtn);
 
         // ---------- نوع المتابعة ----------
@@ -851,7 +855,7 @@ $currentPage = 'follow_ups';
             statusActions.classList.toggle('hidden', !f.active);
             $('fuSubmitText').textContent = 'تحديث المتابعة';
             $('fuSubmitIcon').className = 'fas fa-check';
-            showPicked(f.patient, f.phone);
+            showPicked(f.patient, f.phone && '\u200E' + f.phone);
             fillFields(f);
             markEditing(f.id);
             hideError();

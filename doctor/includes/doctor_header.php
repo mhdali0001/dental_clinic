@@ -140,7 +140,6 @@ $appNav = $navItems;
 $appCurrent = $currentPage;
 $appHomeUrl = $doctorBase . 'dashboard.php';
 $appUser = ['name' => 'د. ' . $doctor_name, 'role' => 'طبيب أسنان', 'icon' => 'fas fa-user-md'];
-$appSettingsUrl = $doctorBase . 'settings.php';
 $appLogoutUrl = '../logout.php';
 $appQuickActions = [
     ['url' => $doctorBase . 'treatment_new.php', 'icon' => 'fas fa-plus', 'title' => 'علاج جديد'],

@@ -27,8 +27,12 @@ $action = $_GET['action'] ?? '';
 $success_message = '';
 $error_message = '';
 
-// تحديث بيانات المريض
-if ($_POST && $action === 'update') {
+// تحديث بيانات المريض (النموذج يُرسل إلى الصفحة نفسها ?action=edit)
+$is_update = ($_POST['action'] ?? '') === 'update';
+if ($is_update) {
+    $error_message = normalizePatientPhones($_POST);
+}
+if ($is_update && !$error_message) {
     try {
         $stmt = $pdo->prepare("
             UPDATE patients SET 
@@ -71,6 +75,9 @@ try {
         header('Location: patients.php');
         exit;
     }
+    // عند الخطأ يبقى نموذج التعديل بالقيم المُدخلة
+    $form = $is_update && $error_message ? array_merge($patient, array_intersect_key($_POST, $patient)) : $patient;
+
     // Update page subtitle with patient name
     $pageSubtitle = htmlspecialchars($patient['name']);
 } catch (PDOException $e) {
@@ -334,19 +341,20 @@ function getRegistrationDuration($registration_date) {
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div>
                                     <label class="block text-gray-700 font-semibold mb-2">الاسم الكامل *</label>
-                                    <input type="text" name="name" value="<?= htmlspecialchars($patient['name']) ?>" required 
+                                    <input type="text" name="name" value="<?= htmlspecialchars($form['name']) ?>" required 
                                            class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                                 </div>
                                 
                                 <div>
                                     <label class="block text-gray-700 font-semibold mb-2">رقم الهاتف *</label>
-                                    <input type="tel" name="phone" value="<?= htmlspecialchars($patient['phone']) ?>" required 
-                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    <input type="tel" name="phone" value="<?= htmlspecialchars($form['phone']) ?>" required maxlength="25" inputmode="tel"
+                                           class="edsm-ltr w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    <p class="edsm-hint">محلي 09xxxxxxxx، أو أجنبي مع رمز الدولة مثل <span class="edsm-phone">+49 151 23456789</span></p>
                                 </div>
                                 
                                 <div>
                                     <label class="block text-gray-700 font-semibold mb-2">العمر *</label>
-                                    <input type="number" name="age" value="<?= $patient['age'] ?>" required min="1" max="150"
+                                    <input type="number" name="age" value="<?= htmlspecialchars((string)$form['age']) ?>" required min="1" max="150"
                                            class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                                 </div>
                                 
@@ -354,21 +362,21 @@ function getRegistrationDuration($registration_date) {
                                     <label class="block text-gray-700 font-semibold mb-2">الجنس *</label>
                                     <select name="gender" required 
                                             class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-                                        <option value="male" <?= $patient['gender'] === 'male' ? 'selected' : '' ?>>ذكر</option>
-                                        <option value="female" <?= $patient['gender'] === 'female' ? 'selected' : '' ?>>أنثى</option>
+                                        <option value="male" <?= $form['gender'] === 'male' ? 'selected' : '' ?>>ذكر</option>
+                                        <option value="female" <?= $form['gender'] === 'female' ? 'selected' : '' ?>>أنثى</option>
                                     </select>
                                 </div>
                                 
                                 <div>
                                     <label class="block text-gray-700 font-semibold mb-2">البريد الإلكتروني</label>
-                                    <input type="email" name="email" value="<?= htmlspecialchars($patient['email'] ?? '') ?>" 
+                                    <input type="email" name="email" value="<?= htmlspecialchars($form['email'] ?? '') ?>" 
                                            class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                                 </div>
                                 
                                 <div>
                                     <label class="block text-gray-700 font-semibold mb-2">هاتف الطوارئ</label>
-                                    <input type="tel" name="emergency_contact" value="<?= htmlspecialchars($patient['emergency_contact'] ?? '') ?>" 
-                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    <input type="tel" name="emergency_contact" value="<?= htmlspecialchars($form['emergency_contact'] ?? '') ?>" maxlength="25" inputmode="tel"
+                                           class="edsm-ltr w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                                 </div>
                                 
                                 <div>
@@ -376,14 +384,14 @@ function getRegistrationDuration($registration_date) {
                                     <select name="blood_type" 
                                             class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
                                         <option value="">غير محدد</option>
-                                        <option value="A+" <?= $patient['blood_type'] === 'A+' ? 'selected' : '' ?>>A+</option>
-                                        <option value="A-" <?= $patient['blood_type'] === 'A-' ? 'selected' : '' ?>>A-</option>
-                                        <option value="B+" <?= $patient['blood_type'] === 'B+' ? 'selected' : '' ?>>B+</option>
-                                        <option value="B-" <?= $patient['blood_type'] === 'B-' ? 'selected' : '' ?>>B-</option>
-                                        <option value="AB+" <?= $patient['blood_type'] === 'AB+' ? 'selected' : '' ?>>AB+</option>
-                                        <option value="AB-" <?= $patient['blood_type'] === 'AB-' ? 'selected' : '' ?>>AB-</option>
-                                        <option value="O+" <?= $patient['blood_type'] === 'O+' ? 'selected' : '' ?>>O+</option>
-                                        <option value="O-" <?= $patient['blood_type'] === 'O-' ? 'selected' : '' ?>>O-</option>
+                                        <option value="A+" <?= $form['blood_type'] === 'A+' ? 'selected' : '' ?>>A+</option>
+                                        <option value="A-" <?= $form['blood_type'] === 'A-' ? 'selected' : '' ?>>A-</option>
+                                        <option value="B+" <?= $form['blood_type'] === 'B+' ? 'selected' : '' ?>>B+</option>
+                                        <option value="B-" <?= $form['blood_type'] === 'B-' ? 'selected' : '' ?>>B-</option>
+                                        <option value="AB+" <?= $form['blood_type'] === 'AB+' ? 'selected' : '' ?>>AB+</option>
+                                        <option value="AB-" <?= $form['blood_type'] === 'AB-' ? 'selected' : '' ?>>AB-</option>
+                                        <option value="O+" <?= $form['blood_type'] === 'O+' ? 'selected' : '' ?>>O+</option>
+                                        <option value="O-" <?= $form['blood_type'] === 'O-' ? 'selected' : '' ?>>O-</option>
                                     </select>
                                 </div>
                             </div>
@@ -391,21 +399,21 @@ function getRegistrationDuration($registration_date) {
                             <div>
                                 <label class="block text-gray-700 font-semibold mb-2">العنوان</label>
                                 <textarea name="address" rows="2"
-                                          class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"><?= htmlspecialchars($patient['address'] ?? '') ?></textarea>
+                                          class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"><?= htmlspecialchars($form['address'] ?? '') ?></textarea>
                             </div>
                             
                             <div>
                                 <label class="block text-gray-700 font-semibold mb-2">التاريخ المرضي</label>
                                 <textarea name="medical_history" rows="3"
                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                                          placeholder="الأمراض المزمنة، الأدوية، العمليات السابقة..."><?= htmlspecialchars($patient['medical_history'] ?? '') ?></textarea>
+                                          placeholder="الأمراض المزمنة، الأدوية، العمليات السابقة..."><?= htmlspecialchars($form['medical_history'] ?? '') ?></textarea>
                             </div>
                             
                             <div>
                                 <label class="block text-gray-700 font-semibold mb-2">الحساسية</label>
                                 <textarea name="allergies" rows="2"
                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                                          placeholder="أي حساسية من أدوية أو مواد معينة..."><?= htmlspecialchars($patient['allergies'] ?? '') ?></textarea>
+                                          placeholder="أي حساسية من أدوية أو مواد معينة..."><?= htmlspecialchars($form['allergies'] ?? '') ?></textarea>
                             </div>
                             
                             <div class="flex space-x-4 space-x-reverse pt-4">
@@ -772,6 +780,7 @@ function getRegistrationDuration($registration_date) {
         <?php endif; ?>
     </div>
 
+    <script src="../assets/js/patient-form.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-form.js') ?>"></script>
     <script>
         // Form validation
         const form = document.querySelector('form[method="POST"]');
@@ -787,9 +796,16 @@ function getRegistrationDuration($registration_date) {
                 return;
             }
             
-            if (!/^05[0-9]{8}$/.test(phone)) {
+            if (!PatientForm.normalizePhone(phone)) {
                 e.preventDefault();
-                alert('رقم الهاتف غير صحيح. يجب أن يبدأ بـ 05 ويحتوي على 10 أرقام');
+                alert(PatientForm.PHONE_ERROR);
+                return;
+            }
+
+            const emergency = this.querySelector('input[name="emergency_contact"]')?.value.trim();
+            if (emergency && !PatientForm.normalizePhone(emergency)) {
+                e.preventDefault();
+                alert('رقم هاتف الطوارئ غير صالح');
                 return;
             }
             
@@ -798,16 +814,6 @@ function getRegistrationDuration($registration_date) {
                 alert('العمر يجب أن يكون بين 1 و 150 سنة');
                 return;
             }
-        });
-        
-        // Phone number formatting
-        const phoneInputs = document.querySelectorAll('input[type="tel"]');
-        phoneInputs.forEach(input => {
-            input.addEventListener('input', function() {
-                let value = this.value.replace(/\D/g, '');
-                if (value.length > 10) value = value.substr(0, 10);
-                this.value = value;
-            });
         });
         
         // Age validation

@@ -125,10 +125,10 @@
 .tx .chip-x:hover { background: #f3dede; color: #a33b3b; }
 .tx .empty { color: var(--ink-2); font-size: .86rem; line-height: 1.6; background: var(--soft); border-radius: 10px; padding: 14px; margin: 0; }
 /* وضع القراءة فقط (إكمال علاج محفوظ) */
-.tx .dc.is-readonly .tooth { cursor: default; animation: none; }
-.tx .dc.is-readonly .tooth:not(.on):hover .crown { fill: var(--enamel); stroke: var(--enamel-edge); }
-.tx .dc.is-readonly .tooth.prim:not(.on):hover .crown { fill: var(--milk); stroke: var(--milk-edge); }
-.tx .dc.is-readonly .actions, .tx .dc.is-readonly .quads, .tx .dc.is-readonly .chip-x { display: none; }
+.tx .is-readonly .tooth { cursor: default; animation: none; }
+.tx .is-readonly .tooth:not(.on):hover .crown { fill: var(--enamel); stroke: var(--enamel-edge); }
+.tx .is-readonly .tooth.prim:not(.on):hover .crown { fill: var(--milk); stroke: var(--milk-edge); }
+.tx .is-readonly .actions, .tx .is-readonly .quads, .tx .is-readonly .chip-x { display: none; }
 
 /* ---------- الأعمدة الثلاثة ---------- */
 .tx .work { display: grid; grid-template-columns: 270px minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
@@ -161,6 +161,10 @@
 .tx .cost-lines li { display: flex; justify-content: space-between; gap: 10px; }
 .tx .cost-lines li span:last-child { font-weight: 700; white-space: nowrap; }
 .tx .cost-lines .muted { color: var(--ink-2); }
+.tx .cost-lines small { display: block; margin-top: 1px; font-size: .76rem; color: var(--ink-2); }
+.tx .agreed { margin-top: 14px; padding: 10px 13px; border: 1px solid #ecd9a5; border-radius: 11px; background: #fffaeb; font-size: .84rem; line-height: 1.7; }
+.tx .agreed b { color: #8a5a00; }
+.tx .agreed p { margin: 3px 0 0; overflow-wrap: anywhere; }
 .tx .cost-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-size: .86rem; }
 .tx .cost-row .field { width: 110px; padding: 7px 10px; }
 .tx .total { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid #bfdfe0; margin-top: 12px; padding-top: 12px; }
@@ -180,7 +184,42 @@
 .tx .seg2 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .tx .seg2 .pill span { text-align: center; padding: 8px 6px; }
 
+/* ---------- الدفعة مع العلاج ---------- */
+.tx .pay-state { margin-inline-start: auto; font-size: .74rem; font-weight: 700; border-radius: 20px; padding: 3px 11px; background: var(--soft); color: var(--ink-2); white-space: nowrap; }
+.tx .pay-state.is-part { background: #fbe8c3; color: #8a5a0c; }
+.tx .pay-state.is-full { background: var(--accent-soft); color: var(--accent); }
+.tx .seg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.tx .seg3 .pill span { height: 100%; text-align: center; padding: 9px 6px; }
+.tx .seg3 .pill small { display: block; margin: 2px 0 0; font-size: .74rem; }
+.tx .pay-body { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--line); }
+.tx .pay-body .hint { margin-top: -6px; }
+.tx .pay-body .hint.err { color: #a33b3b; font-weight: 700; }
+.tx .pay-body span.lbl { display: block; font-size: .84rem; font-weight: 700; margin-bottom: 6px; }
+.tx .pay-amount { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.tx .pay-amount .total-box .field { width: 170px; }
+.tx .field.invalid { border-color: #c96b6b; }
+.tx .field.invalid:focus { box-shadow: 0 0 0 3px #f8e3e3; }
+.tx .pay-quick { display: flex; gap: 6px; }
+.tx .pay-quick .btn { min-width: 54px; }
+.tx .pay-quick .btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.tx .pay-sum { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.tx .pay-bar { height: 7px; background: #e1eaec; border-radius: 7px; overflow: hidden; }
+.tx .pay-bar i { display: block; width: 0; height: 100%; background: #e89b1c; border-radius: 7px; transition: width .25s, background .25s; }
+.tx .pay-sum.is-full .pay-bar i { background: var(--accent); }
+.tx .pay-figs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; font-size: .76rem; color: var(--ink-2); }
+.tx .pay-figs.has-before { grid-template-columns: 1fr 1fr; }
+.tx .pay-sum + .seg3 { margin-top: 14px; }
+.tx .pay-figs b { display: block; margin-top: 2px; font-size: .98rem; font-weight: 800; color: var(--ink); }
+.tx .pay-figs .now b { color: var(--accent); }
+.tx .pay-figs .left b { color: #a33b3b; }
+.tx .pay-sum.is-full .left b { color: var(--accent); }
+.tx .pay-methods { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tx .pay-methods .pill span { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; font-size: .8rem; padding: 10px 6px; }
+.tx .pay-methods .pill i { font-size: 1.05rem; color: var(--ink-2); }
+.tx .pay-methods input:checked + span i { color: var(--accent); }
+
 /* ---------- المراحل ---------- */
+.tx .stages-all { margin-inline-start: auto; white-space: nowrap; }
 .tx .progress { height: 8px; background: var(--soft); border-radius: 8px; overflow: hidden; margin: 6px 0 4px; }
 .tx .progress i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
 .tx .prog-meta { display: flex; justify-content: space-between; gap: 8px; font-size: .8rem; color: var(--ink-2); margin-bottom: 14px; }
@@ -230,4 +269,128 @@
     .tx .savebar-in { flex-wrap: wrap; padding: 10px; }
     .tx .savebar .sum { flex-basis: 100%; gap: 10px; }
     .tx .savebar .btn { flex: 1; padding: 10px 8px; }
+    .tx .pay-methods { grid-template-columns: 1fr 1fr; }
+}
+
+/* =================================================================
+   تفاصيل العلاج — doctor/treatment_details.php (نفس لغة التصميم)
+   ================================================================= */
+.tx .td-hero { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.tx .td-hero-main { display: flex; gap: 16px; align-items: flex-start; min-width: 0; flex: 1 1 420px; }
+.tx .td-hero-icon { width: 58px; height: 58px; flex: none; border-radius: 16px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 1.45rem; box-shadow: 0 6px 16px rgba(14, 117, 128, .25); }
+.tx .td-hero-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tx .td-hero h2 { margin: 0; font-size: 1.5rem; font-weight: 800; line-height: 1.3; }
+.tx .td-hero .sub { color: var(--ink-2); font-size: .92rem; margin-top: 4px; line-height: 1.6; }
+.tx .td-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: .84rem; color: var(--ink-2); }
+.tx .td-meta span { display: inline-flex; align-items: center; gap: 6px; }
+.tx .td-meta i { color: var(--accent); }
+.tx .td-meta b { color: var(--ink); font-weight: 700; }
+.tx .td-hero-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tx .td-hero-actions .btn { padding: 10px 16px; }
+.tx .td-state { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 700; border-radius: 20px; padding: 4px 12px; white-space: nowrap; }
+.tx .td-state.is-completed { background: var(--accent-soft); color: var(--accent); }
+.tx .td-state.is-in_progress { background: #fbe8c3; color: #8a5a0c; }
+.tx .td-state.is-cancelled { background: #f3dede; color: #a33b3b; }
+.tx .td-state.is-active { background: #dcf5e4; color: #14532d; }
+.tx .td-state.is-overdue { background: #f3dede; color: #a33b3b; }
+.tx .td-state.is-muted { background: var(--soft); color: var(--ink-2); }
+
+.tx .td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 18px; padding-top: 18px; border-top: 1px dashed var(--line); }
+.tx .td-kpi { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.tx .td-kpi span { display: block; font-size: .75rem; font-weight: 700; color: var(--ink-2); }
+.tx .td-kpi strong { display: block; margin-top: 3px; font-size: 1.05rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tx .td-kpi small { font-size: .74rem; color: var(--ink-2); }
+.tx .td-kpi.is-due { background: #fdf4f4; border-color: #efcaca; }
+.tx .td-kpi.is-due strong { color: #a33b3b; }
+.tx .td-kpi.is-ok strong { color: var(--accent); }
+.tx .mini { height: 5px; background: #e1eaec; border-radius: 5px; margin-top: 7px; overflow: hidden; }
+.tx .mini i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
+
+.tx .td-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.tx .td-main, .tx .td-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+/* الأسنان */
+.tx .td-teeth { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 16px; align-items: start; }
+.tx .td-teeth .chart svg { max-height: 430px; }
+.tx .td-teeth .list { max-height: 420px; }
+
+/* السجل السريري */
+.tx .td-block + .td-block { margin-top: 14px; }
+.tx .td-block h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; font-size: .84rem; font-weight: 700; color: var(--ink-2); }
+.tx .td-block h3 i { color: var(--accent); width: 16px; text-align: center; }
+.tx .td-block .text { background: var(--soft); border-radius: 10px; padding: 10px 12px; font-size: .92rem; line-height: 1.8; white-space: pre-line; overflow-wrap: anywhere; }
+.tx .td-block .text.rx { background: #f3fafa; border: 1px dashed #bfdfe0; }
+.tx .td-block .text.done { background: var(--accent-soft); }
+
+/* المراحل */
+.tx .stage.skipped { background: #fafafa; }
+.tx .stage.skipped .no { background: #e5e7eb; border-color: #d1d5db; color: #6b7280; }
+.tx .stage.skipped h4 { color: var(--ink-2); text-decoration: line-through; text-decoration-color: #c3cbcd; }
+.tx .stage.skipped .badge { background: #eceff1; color: #6b7280; }
+.tx .td-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: #fffbf1; border: 1px solid #f1d9a6; font-size: .86rem; color: #8a5a0c; }
+.tx .td-cta.is-done { background: var(--accent-soft); border-color: #b9dcdd; color: var(--accent); }
+
+/* الحساب */
+.tx .td-money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tx .td-paybar { height: 8px; background: var(--soft); border-radius: 8px; overflow: hidden; margin: 12px 0 4px; }
+.tx .td-paybar i { display: block; height: 100%; background: var(--accent); border-radius: 8px; }
+.tx .td-table-wrap { border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; margin-top: 14px; }
+.tx .td-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.tx .td-table th { text-align: right; font-weight: 700; color: var(--ink-2); background: var(--soft); padding: 10px 12px; white-space: nowrap; }
+.tx .td-table td { padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+.tx .td-table tfoot td { background: var(--soft); font-weight: 700; }
+.tx .td-table .amount { font-weight: 800; color: var(--accent); white-space: nowrap; }
+.tx .td-table .note { display: block; margin-top: 3px; font-size: .76rem; color: var(--ink-2); }
+
+/* الشريط الجانبي */
+.tx .td-patient { display: flex; align-items: center; gap: 12px; }
+.tx .td-patient .av { width: 46px; height: 46px; flex: none; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 1.1rem; font-weight: 800; }
+.tx .td-patient a.name { display: block; font-size: 1.02rem; font-weight: 800; color: var(--ink); }
+.tx .td-patient a.name:hover { color: var(--accent); }
+.tx .td-patient small { color: var(--ink-2); font-size: .8rem; }
+.tx .td-rows { margin-top: 12px; }
+.tx .td-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: .86rem; }
+.tx .td-row > span:first-child { color: var(--ink-2); white-space: nowrap; }
+.tx .td-row > :last-child { font-weight: 700; text-align: left; }
+.tx .td-row a { color: var(--accent); }
+.tx .td-alert { margin-top: 12px; border-radius: 10px; background: #fdf1f1; border: 1px solid #efc6c6; color: #8f2f2f; padding: 10px 12px; font-size: .84rem; line-height: 1.7; }
+.tx .td-alert b { display: block; font-weight: 800; margin-bottom: 2px; }
+.tx .td-alert + .td-alert { margin-top: 8px; }
+.tx .td-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tx .td-item { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 11px; padding: 9px 11px; color: var(--ink); }
+.tx a.td-item:hover { border-color: var(--accent); background: #f7fbfb; }
+.tx .td-item .ti { width: 34px; height: 34px; flex: none; border-radius: 9px; display: grid; place-items: center; background: var(--soft); color: var(--ink-2); font-size: .85rem; }
+.tx .td-item .t { flex: 1; min-width: 0; font-size: .86rem; font-weight: 700; }
+.tx .td-item .t small { display: block; font-weight: 400; font-size: .76rem; color: var(--ink-2); }
+.tx .td-side .card-title .link { margin-inline-start: auto; }
+.tx .td-side .btn.block { width: 100%; margin-top: 12px; }
+
+/* رأس التقرير المطبوع */
+.tx .print-only { display: none; }
+.tx .td-print-head { align-items: center; justify-content: space-between; gap: 12px; border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
+.tx .td-print-head img { height: 42px; }
+.tx .td-print-head b { font-size: 1.2rem; }
+
+@media (max-width: 1100px) {
+    .tx .td-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+    .tx .td-teeth { grid-template-columns: 1fr; }
+    .tx .td-money { grid-template-columns: 1fr; }
+    .tx .td-hero-actions { width: 100%; }
+    .tx .td-hero-actions .btn { flex: 1; }
+}
+
+/* الطباعة: تقرير نظيف على A4 */
+@media print {
+    @page { size: A4; margin: 12mm; }
+    body { background: #fff !important; }
+    .edsm-topbar-wrap, .edsm-nav, .edsm-page-head, .no-print { display: none !important; }
+    .tx { padding-bottom: 0; gap: 12px; }
+    .tx .print-only { display: flex; }
+    .tx .card { border-color: #cfd8da; break-inside: avoid; padding: 14px; }
+    .tx .td-grid { grid-template-columns: 1fr; }
+    .tx .td-teeth { grid-template-columns: 1fr 220px; }
+    .tx .tooth { animation: none; }
+    .tx .td-hero-icon, .tx .td-patient .av, .tx .mini i, .tx .td-paybar i, .tx .tooth.on .crown { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

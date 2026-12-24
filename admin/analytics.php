@@ -2,6 +2,7 @@
 session_start();
 require_once '../config/database.php';
 require_once '../includes/functions.php';
+require_once '../includes/xlsx.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
 checkLogin('admin');
@@ -36,28 +37,43 @@ $analytics_data = [];
 
 try {
     // إحصائيات الأداء العامة
+    // العلاجات والمواعيد تُجمع كل منها وحدها: ربطهما مباشرة يكرر كل علاج بعدد مواعيد الطبيب
     $analytics_data['performance'] = $pdo->prepare("
         SELECT
             u.id as user_id,
             u.full_name,
             u.username,
-            COUNT(DISTINCT t.patient_id) as unique_patients,
-            COUNT(t.id) as total_treatments,
-            COUNT(DISTINCT a.id) as total_appointments,
-            COALESCE(SUM(t.cost), 0) as total_revenue,
-            COALESCE(AVG(t.cost), 0) as avg_treatment_cost,
-            COUNT(CASE WHEN a.status = 'completed' THEN 1 END) as completed_appointments,
-            COUNT(CASE WHEN a.status = 'cancelled' THEN 1 END) as cancelled_appointments,
-            (COUNT(CASE WHEN a.status = 'completed' THEN 1 END) * 100.0 / NULLIF(COUNT(DISTINCT a.id), 0)) as completion_rate
+            COALESCE(t.unique_patients, 0) as unique_patients,
+            COALESCE(t.total_treatments, 0) as total_treatments,
+            COALESCE(a.total_appointments, 0) as total_appointments,
+            COALESCE(t.total_revenue, 0) as total_revenue,
+            COALESCE(t.avg_treatment_cost, 0) as avg_treatment_cost,
+            COALESCE(a.completed_appointments, 0) as completed_appointments,
+            COALESCE(a.cancelled_appointments, 0) as cancelled_appointments,
+            a.completed_appointments * 100.0 / a.total_appointments as completion_rate
         FROM users u
-        LEFT JOIN treatments t ON u.id = t.doctor_id
-            AND DATE(t.treatment_date) BETWEEN ? AND ?
-        LEFT JOIN appointments a ON u.id = a.created_by
-            AND DATE(a.appointment_date) BETWEEN ? AND ?
+        LEFT JOIN (
+            SELECT doctor_id,
+                   COUNT(DISTINCT patient_id) as unique_patients,
+                   COUNT(*) as total_treatments,
+                   SUM(cost) as total_revenue,
+                   AVG(cost) as avg_treatment_cost
+            FROM treatments
+            WHERE treatment_date BETWEEN ? AND ?
+            GROUP BY doctor_id
+        ) t ON t.doctor_id = u.id
+        LEFT JOIN (
+            SELECT created_by,
+                   COUNT(*) as total_appointments,
+                   COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_appointments,
+                   COUNT(CASE WHEN status = 'cancelled' THEN 1 END) as cancelled_appointments
+            FROM appointments
+            WHERE appointment_date BETWEEN ? AND ?
+            GROUP BY created_by
+        ) a ON a.created_by = u.id
         WHERE u.role = 'doctor' AND u.is_active = 1
         " . ($doctor_id !== 'all' ? "AND u.id = ?" : "") . "
-        GROUP BY u.id, u.full_name, u.username
-        ORDER BY COUNT(t.id) DESC
+        ORDER BY total_treatments DESC, u.full_name
     ");
 
     $params = [$date_from, $date_to, $date_from, $date_to];
@@ -81,20 +97,15 @@ try {
             SELECT
                 u.id as user_id,
                 u.full_name,
-                COUNT(t.id) as treatments,
-                COUNT(a.id) as appointments,
-                COALESCE(SUM(t.cost), 0) as revenue
+                (SELECT COUNT(*) FROM treatments t WHERE t.doctor_id = u.id AND t.treatment_date = ?) as treatments,
+                (SELECT COUNT(*) FROM appointments a WHERE a.created_by = u.id AND a.appointment_date = ?) as appointments,
+                (SELECT COALESCE(SUM(t.cost), 0) FROM treatments t WHERE t.doctor_id = u.id AND t.treatment_date = ?) as revenue
             FROM users u
-            LEFT JOIN treatments t ON u.id = t.doctor_id
-                AND DATE(t.treatment_date) = ?
-            LEFT JOIN appointments a ON u.id = a.created_by
-                AND DATE(a.appointment_date) = ?
             WHERE u.role = 'doctor' AND u.is_active = 1
             " . ($doctor_id !== 'all' ? "AND u.id = ?" : "") . "
-            GROUP BY u.id, u.full_name
         ");
 
-        $daily_params = [$date, $date];
+        $daily_params = [$date, $date, $date];
         if ($doctor_id !== 'all') {
             $daily_params[] = $doctor_id;
         }
@@ -107,13 +118,14 @@ try {
     // تحليل أنواع العلاجات
     $analytics_data['treatment_types'] = $pdo->prepare("
         SELECT
-            t.treatment_type,
+            COALESCE(MAX(tt.name_ar), t.treatment_type) as treatment_type,
             u.full_name as doctor_name,
             COUNT(t.id) as count,
             COALESCE(SUM(t.cost), 0) as total_cost,
             COALESCE(AVG(t.cost), 0) as avg_cost
         FROM treatments t
         JOIN users u ON t.doctor_id = u.id
+        LEFT JOIN treatment_types tt ON tt.code = t.treatment_type
         WHERE DATE(t.treatment_date) BETWEEN ? AND ?
         " . ($doctor_id !== 'all' ? "AND u.id = ?" : "") . "
         GROUP BY t.treatment_type, u.id, u.full_name
@@ -180,6 +192,34 @@ try {
     $error_message = "خطأ في جلب البيانات التحليلية: " . $e->getMessage();
     $analytics_data = [];
 }
+
+// تصدير أحد الجداول التفصيلية إلى Excel بنفس الفترة والطبيب المعروضين
+$export = $_GET['export'] ?? '';
+if ($analytics_data && in_array($export, ['payment', 'appointment', 'treatment'], true)) {
+    $rate = fn($value) => number_format((float)$value, 1, '.', '') . '%';
+    if ($export === 'payment') {
+        $title = 'تحليل معدلات الدفع';
+        $rows = [['الطبيب', 'إجمالي العلاجات', 'مدفوع', 'جزئي', 'غير مدفوع', 'معدل الدفع']];
+        foreach ($analytics_data['payment_analysis'] as $p) {
+            $rows[] = [$p['doctor_name'], (int)$p['total_treatments'], (int)$p['paid_treatments'], (int)$p['partial_treatments'], (int)$p['unpaid_treatments'], $rate($p['payment_rate'])];
+        }
+    } elseif ($export === 'appointment') {
+        $title = 'تحليل المواعيد';
+        $rows = [['الطبيب', 'إجمالي المواعيد', 'مكتمل', 'ملغي', 'لم يحضر', 'معدل الإنجاز', 'معدل الإلغاء']];
+        foreach ($analytics_data['appointment_analysis'] as $a) {
+            $rows[] = [$a['doctor_name'], (int)$a['total_appointments'], (int)$a['completed'], (int)$a['cancelled'], (int)$a['no_show'], $rate($a['completion_rate']), $rate($a['cancellation_rate'])];
+        }
+    } else {
+        $title = 'تحليل أنواع العلاجات';
+        $rows = [['نوع العلاج', 'الطبيب', 'العدد', 'إجمالي التكلفة (ل.س)', 'متوسط التكلفة (ل.س)']];
+        foreach ($analytics_data['treatment_types'] as $t) {
+            $rows[] = [$t['treatment_type'], $t['doctor_name'], (int)$t['count'], (float)$t['total_cost'], round((float)$t['avg_cost'], 2)];
+        }
+    }
+    logActivity($_SESSION['user_id'], 'export', null, null, "تصدير $title للفترة $date_from إلى $date_to");
+    sendXlsx("$title $date_from إلى $date_to", [$title => $rows]);
+}
+$export_url = fn($table) => htmlspecialchars('?' . http_build_query(['date_from' => $date_from, 'date_to' => $date_to, 'doctor_id' => $doctor_id, 'export' => $table]));
 
 // تحضير البيانات للرسوم البيانية
 $chart_data = [
@@ -475,9 +515,9 @@ if (!empty($analytics_data['daily_performance'])) {
                                 <p class="text-sm text-gray-600">حالة المدفوعات لكل طبيب</p>
                             </div>
                         </div>
-                        <button onclick="exportTable('payment')" class="px-3 py-1 bg-purple-100 text-purple-600 rounded-lg text-xs hover:bg-purple-200 transition-colors">
+                        <a href="<?= $export_url('payment') ?>" class="px-3 py-1 bg-purple-100 text-purple-600 rounded-lg text-xs hover:bg-purple-200 transition-colors">
                             <i class="fas fa-download ml-1"></i>تصدير
-                        </button>
+                        </a>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="min-w-full table-auto">
@@ -543,9 +583,9 @@ if (!empty($analytics_data['daily_performance'])) {
                                 <p class="text-sm text-gray-600">إحصائيات المواعيد والحضور</p>
                             </div>
                         </div>
-                        <button onclick="exportTable('appointment')" class="px-3 py-1 bg-orange-100 text-orange-600 rounded-lg text-xs hover:bg-orange-200 transition-colors">
+                        <a href="<?= $export_url('appointment') ?>" class="px-3 py-1 bg-orange-100 text-orange-600 rounded-lg text-xs hover:bg-orange-200 transition-colors">
                             <i class="fas fa-download ml-1"></i>تصدير
-                        </button>
+                        </a>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="min-w-full table-auto">
@@ -617,9 +657,9 @@ if (!empty($analytics_data['daily_performance'])) {
                     <button onclick="sortTable('treatment', 'count')" class="px-3 py-1 bg-teal-100 text-teal-600 rounded-lg text-xs hover:bg-teal-200 transition-colors">
                         <i class="fas fa-sort-amount-down ml-1"></i>ترتيب بالعدد
                     </button>
-                    <button onclick="exportTable('treatment')" class="px-3 py-1 bg-teal-100 text-teal-600 rounded-lg text-xs hover:bg-teal-200 transition-colors">
+                    <a href="<?= $export_url('treatment') ?>" class="px-3 py-1 bg-teal-100 text-teal-600 rounded-lg text-xs hover:bg-teal-200 transition-colors">
                         <i class="fas fa-download ml-1"></i>تصدير
-                    </button>
+                    </a>
                 </div>
             </div>
             <div class="overflow-x-auto">
@@ -992,14 +1032,6 @@ if (!empty($analytics_data['daily_performance'])) {
             document.querySelector('input[name="date_from"]').value = '<?= date('Y-m-01') ?>';
             document.querySelector('input[name="date_to"]').value = '<?= date('Y-m-d') ?>';
             document.querySelector('select[name="doctor_id"]').value = 'all';
-        }
-
-        function exportReport() {
-            alert('سيتم إضافة ميزة التصدير قريباً');
-        }
-
-        function exportTable(tableType) {
-            alert(`سيتم تصدير جدول ${tableType} قريباً`);
         }
 
         function sortTable(tableType, column) {

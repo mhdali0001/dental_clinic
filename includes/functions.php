@@ -104,10 +104,34 @@ function sanitizeInput($data) {
     return $data;
 }
 
-// دالة للتحقق من صحة رقم الهاتف السعودي
-function validateSaudiPhone($phone) {
-    $pattern = '/^(05|009665)[0-9]{8}$/';
-    return preg_match($pattern, $phone);
+// الأرقام العربية (٠-٩) ← لاتينية
+function latinDigits($value) {
+    return strtr((string)$value, array_combine(['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'], array_map('strval', range(0, 9))));
+}
+
+// رقم هاتف محلي (09xxxxxxxx أو أرضي) أو أجنبي مع رمز الدولة (+49... أو 0049...)، أو null إن لم يكن صالحاً.
+// يُخزَّن أرقاماً متصلة ليجده البحث، وتُحوَّل 00 الدولية إلى +. نفس قواعد PatientForm.normalizePhone في assets/js/patient-form.js
+function normalizePhone($value) {
+    $phone = preg_replace('/[\s\-().\/\p{Cf}]+/u', '', latinDigits($value));
+    $phone = preg_replace('/^00/', '+', (string)$phone);
+    return preg_match('/^(\+[1-9][0-9]{6,14}|09[0-9]{8}|(?!09)[0-9]{6,15})$/', $phone) ? $phone : null;
+}
+
+const PHONE_ERROR = "رقم الهاتف غير صالح: 10 أرقام تبدأ بـ 09، أو رقم أجنبي مع رمز الدولة مثل \u{200E}+4915123456789";
+
+// توحيد هاتف المريض وهاتف الطوارئ في بيانات النموذج؛ تعيد رسالة الخطأ أو نصاً فارغاً
+function normalizePatientPhones(array &$data) {
+    $phone = normalizePhone($data['phone'] ?? '');
+    if ($phone === null) {
+        return PHONE_ERROR;
+    }
+    $emergency = trim((string)($data['emergency_contact'] ?? ''));
+    if ($emergency !== '' && ($emergency = normalizePhone($emergency)) === null) {
+        return 'رقم هاتف الطوارئ غير صالح';
+    }
+    $data['phone'] = $phone;
+    $data['emergency_contact'] = $emergency;
+    return '';
 }
 
 // دالة للتحقق من صحة البريد الإلكتروني
@@ -310,6 +334,7 @@ function addTreatment($data) {
     
     if ($db->execute($query, $params)) {
         $treatmentId = $db->lastInsertId();
+        updatePatientPaymentStatuses($data['patient_id']);
         
         // تحديث تاريخ آخر زيارة للمريض
         $updatePatientQuery = "UPDATE patients SET last_visit_date = ? WHERE id = ?";
@@ -328,20 +353,62 @@ function addTreatment($data) {
     return false;
 }
 
+// حذف علاج نهائياً (مع مراحله) وإلغاء متابعاته المعلّقة، ويعيد معرّف المريض
+// يحذفه الطبيب المعالج فقط، ولا يُحذف علاج له دفعات لأن قاعدة البيانات تحذفها معه (payments ON DELETE CASCADE)
+function deleteTreatment($treatmentId) {
+    $pdo = getDB()->getConnection();
+    $pdo->beginTransaction();
+    try {
+        // القفل يمنع تسجيل دفعة على العلاج أثناء حذفه
+        $stmt = $pdo->prepare("SELECT patient_id, doctor_id, treatment_type, treatment_date, cost FROM treatments WHERE id = ? FOR UPDATE");
+        $stmt->execute([$treatmentId]);
+        $treatment = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$treatment) {
+            throw new InvalidArgumentException('العلاج غير موجود');
+        }
+        if ((int)$treatment['doctor_id'] !== (int)$_SESSION['user_id']) {
+            throw new InvalidArgumentException('لا يحذف العلاج إلا الطبيب المعالج');
+        }
+
+        $stmt = $pdo->prepare("SELECT COUNT(*) AS count, SUM(amount) AS total FROM payments WHERE treatment_id = ?");
+        $stmt->execute([$treatmentId]);
+        $payments = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($payments['count'] > 0) {
+            throw new InvalidArgumentException('لا يمكن حذف العلاج لأن عليه دفعات بمجموع ' . formatSyrianCurrency($payments['total'])
+                . ' ل.س. عدّل الدفعة وانقلها إلى علاج آخر للمريض أولاً');
+        }
+
+        $pdo->prepare("UPDATE follow_ups SET status = 'cancelled' WHERE treatment_id = ? AND status IN ('pending', 'rescheduled')")->execute([$treatmentId]);
+        $pdo->prepare("DELETE FROM treatments WHERE id = ?")->execute([$treatmentId]);
+
+        updatePatientPaymentStatuses($treatment['patient_id']);
+        logActivity($_SESSION['user_id'], 'delete', 'treatments', $treatmentId,
+                   "تم حذف علاج {$treatment['treatment_type']} بتاريخ {$treatment['treatment_date']} وتكلفته " . (float)$treatment['cost'] . " ليرة سورية (المريض رقم {$treatment['patient_id']})");
+        $pdo->commit();
+        return (int)$treatment['patient_id'];
+    } catch (Exception $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
 // دالة للحصول على تاريخ علاجات المريض
 function getPatientTreatments($patientId) {
     $db = getDB();
 
     $query = "SELECT t.*, u.full_name as doctor_name,
-                     COALESCE(SUM(pay.amount), 0) as total_paid
+                     0 as total_paid
               FROM treatments t
               LEFT JOIN users u ON t.doctor_id = u.id
-              LEFT JOIN payments pay ON t.id = pay.treatment_id
               WHERE t.patient_id = ?
-              GROUP BY t.id
               ORDER BY t.treatment_date DESC";
 
-    return $db->select($query, [$patientId]);
+    $treatments = $db->select($query, [$patientId]) ?: [];
+    $paid = treatmentPaidAmounts($patientId);
+    foreach ($treatments as &$t) {
+        $t['total_paid'] = $paid[$t['id']];
+    }
+    return $treatments;
 }
 
 // دالة للحصول على معلومات المريض مع آخر علاج
@@ -483,37 +550,91 @@ function getPatientsList($search = '', $page = 1, $perPage = 20) {
     ];
 }
 
-// دالة لتحديث حالة الدفع للعلاج
-function updateTreatmentPaymentStatus($treatmentId) {
-    $db = getDB();
-    $pdo = $db->getConnection();
-    
-    $stmt = $pdo->prepare("
-        SELECT t.cost,
-               COALESCE(SUM(pay.amount), 0) as total_paid
+// المدفوع من تكلفة كل علاج لمريض أو عدة مرضى: [معرّف العلاج => المبلغ]
+// تُخصم الدفعة من المستحق على علاجها أولاً، ثم يُخصم ما زاد عن تكلفته (والدفعات القديمة غير المرتبطة بعلاج)
+// من المستحق على بقية علاجات المريض (الأقدم أولاً). وما يبقى بعد ذلك رصيد زائد للمريض.
+// بذلك يساوي مجموع المتبقي على العلاجات دائماً الرصيد المستحق على المريض.
+function treatmentPaidAmounts($patientIds) {
+    $patientIds = array_unique(array_map('intval', (array)$patientIds));
+    if (!$patientIds) {
+        return [];
+    }
+    $pdo = getDB()->getConnection();
+    $in = implode(',', $patientIds);
+
+    $credit = $pdo->query("
+        SELECT patient_id, SUM(amount) FROM payments WHERE patient_id IN ($in) GROUP BY patient_id
+    ")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $treatments = $pdo->query("
+        SELECT t.id, t.patient_id, COALESCE(t.cost, 0) AS cost,
+               (SELECT COALESCE(SUM(pay.amount), 0) FROM payments pay WHERE pay.treatment_id = t.id) AS linked
         FROM treatments t
-        LEFT JOIN payments pay ON t.id = pay.treatment_id
-        WHERE t.id = ?
-        GROUP BY t.id, t.cost
+        WHERE t.patient_id IN ($in)
+        ORDER BY t.treatment_date, t.id
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    $paid = [];
+    foreach ($treatments as $t) {
+        $paid[$t['id']] = min((float)$t['cost'], (float)$t['linked']);
+        $credit[$t['patient_id']] = ($credit[$t['patient_id']] ?? 0) - $paid[$t['id']];
+    }
+    foreach ($treatments as $t) {
+        $extra = min($t['cost'] - $paid[$t['id']], max(0, round($credit[$t['patient_id']], 2)));
+        $paid[$t['id']] = round($paid[$t['id']] + $extra, 2);
+        $credit[$t['patient_id']] -= $extra;
+    }
+    return $paid;
+}
+
+// مجموع المدفوع من تكلفة علاجات محددة (كل صف يحوي id و patient_id)
+function sumTreatmentsPaid(array $treatments) {
+    $paid = treatmentPaidAmounts(array_column($treatments, 'patient_id'));
+    return array_sum(array_intersect_key($paid, array_column($treatments, 'id', 'id')));
+}
+
+// تحديث حالة الدفع لكل علاجات المريض: أي دفعة أو تغيير تكلفة قد يغيّر المستحق على علاجاته الأخرى
+function updatePatientPaymentStatuses($patientId) {
+    $pdo = getDB()->getConnection();
+    $paid = treatmentPaidAmounts($patientId);
+
+    $stmt = $pdo->prepare("
+        SELECT t.id, t.cost, t.payment_status,
+               EXISTS (SELECT 1 FROM payments pay WHERE pay.treatment_id = t.id) AS has_payment
+        FROM treatments t
+        WHERE t.patient_id = ?
     ");
-    $stmt->execute([$treatmentId]);
-    $result = $stmt->fetch(PDO::FETCH_ASSOC);
-    
-    if ($result) {
-        $status = 'unpaid';
-        if ($result['total_paid'] >= $result['cost']) {
+    $stmt->execute([$patientId]);
+    $update = $pdo->prepare("UPDATE treatments SET payment_status = ? WHERE id = ?");
+
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $t) {
+        if ($t['cost'] === null) {
+            // علاج بلا تكلفة محددة ولا دفعات يبقى غير مدفوع
+            $status = $t['has_payment'] ? 'paid' : 'unpaid';
+        } elseif ($paid[$t['id']] >= (float)$t['cost']) {
             $status = 'paid';
-        } elseif ($result['total_paid'] > 0) {
-            $status = 'partial';
+        } else {
+            $status = $paid[$t['id']] > 0 ? 'partial' : 'unpaid';
         }
-        
-        $update_stmt = $pdo->prepare("UPDATE treatments SET payment_status = ? WHERE id = ?");
-        $update_stmt->execute([$status, $treatmentId]);
+        if ($status !== $t['payment_status']) {
+            $update->execute([$status, $t['id']]);
+        }
     }
 }
 
-// دالة لإضافة دفعة جديدة
+// طرق الدفع كما في العمود payments.payment_method
+const PAYMENT_METHODS = ['cash' => 'نقداً', 'card' => 'بطاقة ائتمانية', 'bank_transfer' => 'تحويل بنكي', 'insurance' => 'تأمين'];
+
+// من يحق له تعديل الدفعة: الطبيب، أو من سجّلها (نفس قاعدة api/payments.php)
+function canEditPayment($payment) {
+    return ($_SESSION['user_role'] ?? '') === 'doctor'
+        || (int)$payment['created_by'] === (int)($_SESSION['user_id'] ?? 0);
+}
+
+// دالة لإضافة دفعة جديدة (يجب أن ترتبط بعلاج)
 function addPayment($data) {
+    if (empty($data['treatment_id'])) {
+        throw new InvalidArgumentException('يرجى اختيار العلاج الذي تخصه الدفعة');
+    }
     $db = getDB();
     $pdo = $db->getConnection();
 
@@ -521,12 +642,9 @@ function addPayment($data) {
               receipt_number, notes, created_by)
               VALUES (?, ?, ?, ?, ?, ?, ?)";
 
-    // تحويل treatment_id الفارغ إلى null
-    $treatment_id = !empty($data['treatment_id']) ? $data['treatment_id'] : null;
-
     $params = [
         $data['patient_id'],
-        $treatment_id,
+        $data['treatment_id'],
         $data['amount'],
         $data['payment_method'],
         $data['receipt_number'] ?? '',
@@ -538,10 +656,7 @@ function addPayment($data) {
     if ($stmt->execute($params)) {
         $paymentId = $pdo->lastInsertId();
 
-        // تحديث حالة الدفع للعلاج إذا كان مرتبط بعلاج محدد
-        if (!empty($treatment_id)) {
-            updateTreatmentPaymentStatus($treatment_id);
-        }
+        updatePatientPaymentStatuses($data['patient_id']);
 
         logActivity($_SESSION['user_id'], 'create', 'payments', $paymentId,
                    "تم إضافة دفعة بمبلغ {$data['amount']} ليرة سورية");
@@ -556,16 +671,50 @@ function getPatientBalance($patientId) {
     $db = getDB();
     
     $query = "SELECT 
-                COALESCE(SUM(t.cost), 0) as total_cost,
-                COALESCE(SUM(pay.amount), 0) as total_paid,
-                (COALESCE(SUM(t.cost), 0) - COALESCE(SUM(pay.amount), 0)) as remaining_balance
+                (SELECT COALESCE(SUM(t.cost), 0) FROM treatments t WHERE t.patient_id = p.id) as total_cost,
+                (SELECT COALESCE(SUM(pay.amount), 0) FROM payments pay WHERE pay.patient_id = p.id) as total_paid
               FROM patients p
-              LEFT JOIN treatments t ON p.id = t.patient_id AND t.cost IS NOT NULL
-              LEFT JOIN payments pay ON p.id = pay.patient_id
-              WHERE p.id = ?
-              GROUP BY p.id";
+              WHERE p.id = ?";
     
-    return $db->selectOne($query, [$patientId]);
+    $balance = $db->selectOne($query, [$patientId]);
+    if ($balance) {
+        $balance['remaining_balance'] = $balance['total_cost'] - $balance['total_paid'];
+    }
+    return $balance;
+}
+
+// شرط SQL لبحث نصي: كل كلمة من نص البحث يجب أن تظهر في أحد الأعمدة، بأي ترتيب.
+// يطابق "احمد" مع "أحمد" و"فاطمه" مع "فاطمة" ويتجاهل التشكيل، مثل normalize() في assets/js/patient-search.js
+// $columns تعابير SQL ثابتة من الكود (ليست من المستخدم)، وتُضاف قيم البحث إلى $params
+function searchCondition($search, array $columns, array &$params) {
+    $letters = ['أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ٱ' => 'ا', 'ة' => 'ه', 'ى' => 'ي', "\u{0640}" => ''];
+    for ($mark = 0x064B; $mark <= 0x0652; $mark++) {
+        $letters[mb_chr($mark, 'UTF-8')] = '';
+    }
+    $digits = array_combine(['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'], array_map('strval', range(0, 9)));
+
+    $normalized = array_map(function ($column) use ($letters) {
+        foreach ($letters as $from => $to) {
+            $column = "REPLACE($column, '$from', '$to')";
+        }
+        return $column;
+    }, $columns);
+
+    $conditions = [];
+    $words = preg_split('/\s+/u', strtr((string)$search, $letters + $digits), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    foreach ($words as $word) {
+        $conditions[] = '(' . implode(' LIKE ? OR ', $normalized) . ' LIKE ?)';
+        array_push($params, ...array_fill(0, count($columns), '%' . addcslashes($word, '\\%_') . '%'));
+    }
+    return $conditions ? '(' . implode(' AND ', $conditions) . ')' : '1 = 1';
+}
+
+// قيمة خانة مبلغ (data-money) كما أرسلها النموذج، بدون فواصل الآلاف وبأرقام لاتينية: "1,500,000" ← "1500000"
+function parseMoney($value) {
+    return strtr(trim((string)$value), [
+        ',' => '', '٬' => '', '،' => '', ' ' => '', '٫' => '.',
+        '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+    ]);
 }
 
 // دالة لتنسيق العملة السورية

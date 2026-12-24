@@ -59,43 +59,51 @@ $report_data = [];
 try {
     switch ($report_type) {
         case 'summary':
+            // المدفوع من تكلفة علاجات التقرير، لكل طبيب
+            $stmt = $pdo->prepare("SELECT t.id, t.patient_id, t.doctor_id FROM treatments t WHERE {$where_clause}");
+            $stmt->execute($params);
+            $report_treatments = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $paid_amounts = treatmentPaidAmounts(array_column($report_treatments, 'patient_id'));
+            $paid_by_doctor = [];
+            foreach ($report_treatments as $t) {
+                $paid_by_doctor[$t['doctor_id']] = ($paid_by_doctor[$t['doctor_id']] ?? 0) + $paid_amounts[$t['id']];
+            }
+
             // تقرير ملخص شامل
             $report_data['summary'] = $pdo->prepare("
                 SELECT
                     COUNT(DISTINCT t.patient_id) as total_patients,
                     COUNT(t.id) as total_treatments,
-                    COALESCE(SUM(t.cost), 0) as total_cost,
-                    COALESCE(SUM(p.amount), 0) as total_paid,
-                    (COALESCE(SUM(t.cost), 0) - COALESCE(SUM(p.amount), 0)) as unpaid_amount
+                    COALESCE(SUM(t.cost), 0) as total_cost
                 FROM treatments t
-                LEFT JOIN payments p ON t.patient_id = p.patient_id
                 WHERE {$where_clause}
             ");
             $report_data['summary']->execute($params);
             $report_data['summary'] = $report_data['summary']->fetch(PDO::FETCH_ASSOC);
+            $report_data['summary']['total_paid'] = array_sum($paid_by_doctor);
+            $report_data['summary']['unpaid_amount'] = $report_data['summary']['total_cost'] - $report_data['summary']['total_paid'];
 
             // تقرير حسب الأطباء
-            $doctor_where = str_replace('doctor_id', 't.doctor_id', $where_clause);
             $report_data['by_doctor'] = $pdo->prepare("
                 SELECT
                     u.full_name as doctor_name,
                     u.id as doctor_id,
                     COUNT(DISTINCT t.patient_id) as patients_count,
                     COUNT(t.id) as treatments_count,
-                    COALESCE(SUM(t.cost), 0) as total_cost,
-                    COALESCE(SUM(p.amount), 0) as total_paid,
-                    (COALESCE(SUM(t.cost), 0) - COALESCE(SUM(p.amount), 0)) as unpaid_amount
+                    COALESCE(SUM(t.cost), 0) as total_cost
                 FROM treatments t
                 JOIN users u ON t.doctor_id = u.id
-                LEFT JOIN payments p ON t.patient_id = p.patient_id AND DATE(p.payment_date) BETWEEN ? AND ?
-                WHERE {$doctor_where}
+                WHERE {$where_clause}
                 GROUP BY u.id, u.full_name
                 ORDER BY treatments_count DESC
             ");
-            $execute_params = $params;
-            array_splice($execute_params, 0, 0, [$date_from, $date_to]); // Add date params at beginning
-            $report_data['by_doctor']->execute($execute_params);
+            $report_data['by_doctor']->execute($params);
             $report_data['by_doctor'] = $report_data['by_doctor']->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($report_data['by_doctor'] as &$doctor_row) {
+                $doctor_row['total_paid'] = $paid_by_doctor[$doctor_row['doctor_id']];
+                $doctor_row['unpaid_amount'] = $doctor_row['total_cost'] - $doctor_row['total_paid'];
+            }
+            unset($doctor_row);
 
             // تقرير حسب نوع العلاج
             $report_data['by_treatment'] = $pdo->prepare("
@@ -115,25 +123,26 @@ try {
 
         case 'detailed':
             // تقرير مفصل للعلاجات
-            $detailed_where = str_replace('doctor_id', 't.doctor_id', $where_clause);
             $report_data['detailed'] = $pdo->prepare("
                 SELECT
                     t.*,
                     p.name as patient_name,
                     p.phone as patient_phone,
-                    u.full_name as doctor_name,
-                    COALESCE(SUM(pay.amount), 0) as total_paid,
-                    (t.cost - COALESCE(SUM(pay.amount), 0)) as remaining_amount
+                    u.full_name as doctor_name
                 FROM treatments t
                 JOIN patients p ON t.patient_id = p.id
                 JOIN users u ON t.doctor_id = u.id
-                LEFT JOIN payments pay ON t.id = pay.treatment_id
-                WHERE {$detailed_where}
-                GROUP BY t.id
+                WHERE {$where_clause}
                 ORDER BY t.treatment_date DESC
             ");
             $report_data['detailed']->execute($params);
             $report_data['detailed'] = $report_data['detailed']->fetchAll(PDO::FETCH_ASSOC);
+            $paid_amounts = treatmentPaidAmounts(array_column($report_data['detailed'], 'patient_id'));
+            foreach ($report_data['detailed'] as &$t) {
+                $t['total_paid'] = $paid_amounts[$t['id']];
+                $t['remaining_amount'] = (float)$t['cost'] - $t['total_paid'];
+            }
+            unset($t);
             break;
 
         case 'financial':
@@ -439,7 +448,7 @@ try {
                                     <td class="px-4 py-4 whitespace-nowrap">
                                         <div>
                                             <p class="text-sm font-medium text-gray-900"><?= htmlspecialchars($treatment['patient_name']) ?></p>
-                                            <p class="text-xs text-gray-500"><?= htmlspecialchars($treatment['patient_phone']) ?></p>
+                                            <p class="text-xs text-gray-500"><span class="edsm-phone"><?= htmlspecialchars($treatment['patient_phone']) ?></span></p>
                                         </div>
                                     </td>
                                     <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900"><?= htmlspecialchars($treatment['doctor_name']) ?></td>
@@ -522,7 +531,7 @@ try {
                                         <td class="px-4 py-4 whitespace-nowrap">
                                             <div>
                                                 <p class="text-sm font-medium text-gray-900"><?= htmlspecialchars($payment['patient_name']) ?></p>
-                                                <p class="text-xs text-gray-500"><?= htmlspecialchars($payment['patient_phone']) ?></p>
+                                                <p class="text-xs text-gray-500"><span class="edsm-phone"><?= htmlspecialchars($payment['patient_phone']) ?></span></p>
                                             </div>
                                         </td>
                                         <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900"><?= htmlspecialchars($payment['treatment_type'] ?? 'غير محدد') ?></td>

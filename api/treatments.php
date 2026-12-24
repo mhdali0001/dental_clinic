@@ -186,7 +186,7 @@ function handlePutRequest() {
     
     // Check if treatment exists and belongs to current doctor
     global $db;
-    $treatment = $db->selectOne("SELECT id, doctor_id FROM treatments WHERE id = ?", [$treatmentId]);
+    $treatment = $db->selectOne("SELECT id, doctor_id, patient_id FROM treatments WHERE id = ?", [$treatmentId]);
     if (!$treatment) {
         throw new Exception('العلاج غير موجود');
     }
@@ -240,6 +240,7 @@ function handlePutRequest() {
     ];
     
     if ($db->execute($query, $params)) {
+        updatePatientPaymentStatuses($treatment['patient_id']);
         logActivity($_SESSION['user_id'], 'update', 'treatments', $treatmentId, "تم تحديث العلاج");
         
         echo json_encode([
@@ -263,39 +264,11 @@ function handleDeleteRequest() {
         throw new Exception('معرف العلاج مطلوب');
     }
     
-    $treatmentId = (int)$deleteData['id'];
+    deleteTreatment((int)$deleteData['id']);
     
-    // Check if treatment exists and belongs to current doctor
-    global $db;
-    $treatment = $db->selectOne("SELECT id, doctor_id, patient_id FROM treatments WHERE id = ?", [$treatmentId]);
-    if (!$treatment) {
-        throw new Exception('العلاج غير موجود');
-    }
-    
-    if ($treatment['doctor_id'] != $_SESSION['user_id']) {
-        throw new Exception('غير مسموح لك بحذف هذا العلاج');
-    }
-    
-    // Check if there are payments linked to this treatment
-    $paymentsQuery = "SELECT COUNT(*) as count FROM payments WHERE treatment_id = ?";
-    $paymentsResult = $db->selectOne($paymentsQuery, [$treatmentId]);
-    
-    if ($paymentsResult['count'] > 0) {
-        throw new Exception('لا يمكن حذف العلاج لوجود مدفوعات مرتبطة به');
-    }
-    
-    // Delete treatment
-    $query = "DELETE FROM treatments WHERE id = ?";
-    
-    if ($db->execute($query, [$treatmentId])) {
-        logActivity($_SESSION['user_id'], 'delete', 'treatments', $treatmentId, "تم حذف العلاج");
-        
-        echo json_encode([
-            'success' => true,
-            'message' => 'تم حذف العلاج بنجاح'
-        ]);
-    } else {
-        throw new Exception('فشل في حذف العلاج');
-    }
+    echo json_encode([
+        'success' => true,
+        'message' => 'تم حذف العلاج بنجاح'
+    ]);
 }
 ?>

@@ -2,6 +2,7 @@
 session_start();
 require_once '../config/database.php';
 require_once '../includes/functions.php';
+require_once '../includes/treatment_helpers.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
 checkLogin('doctor');
@@ -42,6 +43,11 @@ try {
         header('Location: treatments.php');
         exit;
     }
+
+    // المدفوع من تكلفة العلاج: دفعاته المباشرة، مع ما خُصم له من دفعات المريض الأخرى
+    $direct_paid = (float)$treatment['total_paid'];
+    $treatment['total_paid'] = treatmentPaidAmounts($treatment['patient_id'])[$treatment['id']];
+    $shared_paid = round($treatment['total_paid'] - $direct_paid, 2);
 } catch (PDOException $e) {
     $error_message = "خطأ في قاعدة البيانات: " . $e->getMessage();
     $treatment = null;
@@ -107,7 +113,7 @@ if ($stages_progress['total'] > 0) {
 // حساب المبالغ
 $remaining_balance = ($treatment['cost'] ?? 0) - $treatment['total_paid'];
 
-// قائمة أنواع العلاجات
+// أسماء أنواع العلاجات من الإعدادات؛ القائمة الثابتة للأنواع القديمة غير الموجودة فيها
 $treatment_types = [
     'cleaning' => 'تنظيف الأسنان',
     'filling' => 'حشو الأسنان',
@@ -130,6 +136,11 @@ $treatment_types = [
 ];
 
 // الحصول على اسم نوع العلاج
+try {
+    $treatment_types = $pdo->query("SELECT code, name_ar FROM treatment_types")->fetchAll(PDO::FETCH_KEY_PAIR) + $treatment_types;
+} catch (PDOException $e) {
+    // تبقى القائمة الثابتة
+}
 $treatment_type_name = $treatment_types[$treatment['treatment_type']] ?? $treatment['treatment_type'];
 
 // Header configuration
@@ -258,6 +269,13 @@ $currentPage = 'treatments';
             </div>
         <?php endif; ?>
 
+        <?php if (isset($_GET['updated'])): ?>
+            <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-6 fade-in no-print">
+                <i class="fas fa-check-circle ml-1"></i>
+                تم حفظ التعديلات بنجاح
+            </div>
+        <?php endif; ?>
+
         <?php if (!$treatment): ?>
             <div class="bg-white rounded-lg shadow-lg p-16 text-center">
                 <i class="fas fa-file-times text-6xl text-gray-300 mb-6"></i>
@@ -291,6 +309,13 @@ $currentPage = 'treatments';
         </div>
         
         <div class="flex flex-col sm:flex-row gap-3">
+            <!-- زر تعديل العلاج والسعر -->
+            <a href="treatments.php?action=edit&amp;id=<?= $treatment['id'] ?>&amp;back=details"
+               class="bg-white bg-opacity-20 hover:bg-opacity-30 text-white px-6 py-3 rounded-lg transition flex items-center justify-center no-print">
+                <i class="fas fa-edit ml-2"></i>
+                تعديل العلاج
+            </a>
+
             <!-- زر الملف الشخصي -->
             <a href="patient_profile.php?id=<?= $treatment['patient_id'] ?>"
                class="bg-white bg-opacity-20 hover:bg-opacity-30 text-white px-6 py-3 rounded-lg transition flex items-center justify-center">
@@ -344,6 +369,13 @@ $currentPage = 'treatments';
                             <div class="p-4 bg-gray-50 rounded-lg">
                                 <h4 class="font-semibold text-gray-700 mb-2">التكلفة</h4>
                                 <p class="text-2xl font-bold text-blue-600"><?= number_format($treatment['cost'], 2) ?> ليرة سورية</p>
+                            </div>
+                            <?php endif; ?>
+
+                            <?php if ((string)($treatment['agreed_cost_note'] ?? '') !== ''): ?>
+                            <div class="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+                                <h4 class="font-semibold text-yellow-700 mb-2"><i class="fas fa-handshake ml-1"></i>الكلفة المتفق عليها (إعادة التأهيل)</h4>
+                                <p class="text-gray-800 leading-relaxed break-words"><?= nl2br(htmlspecialchars($treatment['agreed_cost_note'])) ?></p>
                             </div>
                             <?php endif; ?>
                             
@@ -626,6 +658,20 @@ $currentPage = 'treatments';
                 </div>
                 <?php endif; ?>
 
+                <!-- Completion Notes -->
+                <?php if (trim((string)$treatment['completion_notes']) !== ''): ?>
+                <div class="bg-white rounded-lg shadow-lg p-8 fade-in info-card">
+                    <h3 class="text-2xl font-bold text-gray-800 mb-6">
+                        <i class="fas fa-check-circle text-green-600 ml-2"></i>
+                        ملاحظات الإكمال
+                    </h3>
+
+                    <div class="p-4 bg-green-50 border-r-4 border-green-400 rounded">
+                        <p class="text-gray-800 leading-relaxed"><?= nl2br(htmlspecialchars($treatment['completion_notes'])) ?></p>
+                    </div>
+                </div>
+                <?php endif; ?>
+
                 <!-- Payment History -->
                 <?php if ($treatment['cost'] && $treatment['cost'] > 0): ?>
                 <div class="bg-white rounded-lg shadow-lg p-8 fade-in info-card">
@@ -639,6 +685,11 @@ $currentPage = 'treatments';
                             <div class="text-2xl font-bold text-green-600"><?= number_format($treatment['total_paid'], 2) ?> ليرة سورية</div>
                             <?php if ($remaining_balance > 0): ?>
                                 <div class="text-sm text-red-600">متبقي: <?= number_format($remaining_balance, 2) ?> ليرة سورية</div>
+                            <?php endif; ?>
+                            <?php if ($shared_paid > 0): ?>
+                                <div class="text-xs text-gray-500">منها <?= number_format($shared_paid, 2) ?> من الرصيد الزائد للمريض</div>
+                            <?php elseif ($shared_paid < 0): ?>
+                                <div class="text-xs text-gray-500">الزيادة <?= number_format(-$shared_paid, 2) ?> محتسبة في رصيد المريض</div>
                             <?php endif; ?>
                         </div>
                     </div>
@@ -665,6 +716,7 @@ $currentPage = 'treatments';
                                         <th class="text-right py-3 px-4 font-semibold text-gray-700">طريقة الدفع</th>
                                         <th class="text-right py-3 px-4 font-semibold text-gray-700">رقم الإيصال</th>
                                         <th class="text-right py-3 px-4 font-semibold text-gray-700">المسجل بواسطة</th>
+                                        <th class="text-right py-3 px-4 font-semibold text-gray-700 no-print">تعديل</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-gray-200">
@@ -696,10 +748,13 @@ $currentPage = 'treatments';
                                             <td class="py-3 px-4 text-gray-900">
                                                 <?= htmlspecialchars($payment['created_by_name'] ?: 'غير معروف') ?>
                                             </td>
+                                            <td class="py-3 px-4 no-print">
+                                                <a href="../nurse/patient_balance.php?action=edit_payment&amp;payment_id=<?= $payment['id'] ?>&amp;back=details" class="text-blue-600 hover:text-blue-800" title="تعديل الدفعة" aria-label="تعديل الدفعة"><i class="fas fa-edit"></i></a>
+                                            </td>
                                         </tr>
                                         <?php if ($payment['notes']): ?>
                                             <tr>
-                                                <td colspan="5" class="py-2 px-4 bg-gray-50">
+                                                <td colspan="6" class="py-2 px-4 bg-gray-50">
                                                     <div class="text-sm text-gray-600">
                                                         <i class="fas fa-sticky-note ml-1"></i>
                                                         <strong>ملاحظات:</strong> <?= htmlspecialchars($payment['notes']) ?>
@@ -712,8 +767,8 @@ $currentPage = 'treatments';
                                 <tfoot class="bg-gray-50">
                                     <tr>
                                         <td class="py-3 px-4 font-semibold text-gray-700">الإجمالي</td>
-                                        <td class="py-3 px-4 font-semibold text-green-600"><?= number_format($treatment['total_paid'], 2) ?> ليرة سورية</td>
-                                        <td colspan="3" class="py-3 px-4"></td>
+                                        <td class="py-3 px-4 font-semibold text-green-600"><?= number_format($direct_paid, 2) ?> ليرة سورية</td>
+                                        <td colspan="4" class="py-3 px-4"></td>
                                     </tr>
                                 </tfoot>
                             </table>
@@ -848,7 +903,7 @@ $currentPage = 'treatments';
                 <div class="flex justify-between items-start">
                     <div class="flex-1">
                         <h6 class="font-semibold text-gray-800 text-sm">
-                            <?= htmlspecialchars($prev_treatment['treatment_type']) ?>
+                            <?= htmlspecialchars($treatment_types[$prev_treatment['treatment_type']] ?? $prev_treatment['treatment_type']) ?>
                         </h6>
                         <p class="text-xs text-gray-600 mt-1">
                             <?= date('d/m/Y', strtotime($prev_treatment['treatment_date'])) ?>
@@ -1025,6 +1080,10 @@ $currentPage = 'treatments';
                             <i class="fas fa-print ml-2"></i>
                             طباعة التقرير
                         </button>
+
+                        <!-- زر حذف العلاج (للطبيب المعالج) -->
+                        <?= deleteTreatmentButton($treatment, $treatment_type_name,
+                            'w-full bg-red-500 hover:bg-red-600 text-white py-2 px-4 rounded-lg text-sm transition flex items-center justify-center', '<i class="fas fa-trash-alt ml-2"></i> حذف العلاج') ?>
 
                         <!-- معلومات الموعد القادم -->
                         <?php if ($treatment['next_appointment_date'] && strtotime($treatment['next_appointment_date']) > time()): ?>

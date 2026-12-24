@@ -18,7 +18,7 @@ $error_message = '';
 $today = $pdo->query("SELECT CURDATE()")->fetchColumn();
 
 // حقول النص الحرّة في نموذج العلاج
-const TEXT_FIELDS = ['symptoms', 'diagnosis', 'treatment_details', 'medications', 'notes'];
+const TEXT_FIELDS = ['symptoms', 'diagnosis', 'treatment_details', 'medications', 'notes', 'agreed_cost_note'];
 
 // أرقام الأسنان وفق نظام FDI: دائمة 11-48، لبنية 51-85
 function validToothNumber($n) {
@@ -79,6 +79,81 @@ function cleanStages($value) {
     return $clean;
 }
 
+// إغلاق المراحل عند إكمال العلاج؛ ما لم يُنفَّذ منها يُعلَّم كذلك
+function closeStages(array $stages, $today) {
+    foreach ($stages as &$stage) {
+        if (!$stage['completed']) {
+            $stage['skipped'] = true;
+            if ($stage['notes'] === '') {
+                $stage['notes'] = 'لم تُنفَّذ - أُغلقت عند إنهاء العلاج';
+            }
+        }
+        $stage['completed'] = true;
+        $stage['completedDate'] = $stage['completedDate'] ?? $today;
+        if ($stage['notes'] === '') {
+            $stage['notes'] = 'تم إكمال هذه المرحلة';
+        }
+    }
+    unset($stage);
+    return $stages;
+}
+
+function postedCost() {
+    $cost = parseMoney($_POST['cost'] ?? ''); // الخانة ترسل فواصل الآلاف مع القيمة
+    return $cost !== '' ? max(0, round((float)$cost, 2)) : null;
+}
+
+// الدفعة الاختيارية المرسلة مع علاج جديد أو عند إكمال علاج: كاملة (= المستحق) أو جزئية
+function postedPayment() {
+    return [
+        'mode' => in_array($_POST['payment_mode'] ?? '', ['full', 'partial'], true) ? $_POST['payment_mode'] : '',
+        'amount' => parseMoney($_POST['payment_amount'] ?? ''),
+        'method' => (string)($_POST['payment_method'] ?? ''),
+        'receipt' => (string)($_POST['receipt_number'] ?? ''),
+        'notes' => (string)($_POST['payment_notes'] ?? ''),
+    ];
+}
+
+// ما ينقص التكلفة والدفعة قبل الحفظ؛ $due = المستحق على العلاج قبل هذه الدفعة
+function paymentMissing($payment, $amount, $cost, $due) {
+    $missing = [];
+    // أكبر قيمة يقبلها العمودان treatments.cost و payments.amount (قد يبلغها السعر × عدد الأسنان أو الفكوك)
+    if ($cost > 99999999.99) {
+        $missing[] = 'تكلفة لا تتجاوز 99,999,999 ل.س';
+    }
+    if ($payment['mode']) {
+        if (!(float)$cost) {
+            $missing[] = 'تكلفة العلاج (لازمة لتسجيل الدفعة)';
+        } elseif ($due <= 0) {
+            $missing[] = 'اختيار «بدون دفعة» (العلاج مدفوع بالكامل)';
+        } elseif ($amount <= 0) {
+            $missing[] = 'مبلغ الدفعة';
+        } elseif ($amount > $due) {
+            $missing[] = $due < $cost ? 'مبلغ دفعة لا يتجاوز المتبقي على العلاج (' . formatSyrianCurrency($due) . ' ل.س)'
+                                      : 'مبلغ دفعة لا يتجاوز تكلفة العلاج';
+        }
+        if (!isset(PAYMENT_METHODS[$payment['method']])) {
+            $missing[] = 'طريقة الدفع';
+        }
+    }
+    return $missing;
+}
+
+// تسجيل دفعة العلاج؛ يعيد تتمة رسالة النجاح
+function recordTreatmentPayment($patient_id, $treatment_id, $payment, $amount, $cost) {
+    addPayment([
+        'patient_id' => $patient_id,
+        'treatment_id' => $treatment_id,
+        'amount' => $amount,
+        'payment_method' => $payment['method'],
+        'receipt_number' => mb_substr(trim($payment['receipt']), 0, 50),
+        'notes' => trim($payment['notes']),
+    ]);
+    $left = round($cost - treatmentPaidAmounts($patient_id)[$treatment_id], 2);
+    return ' وتسجيل دفعة بمبلغ ' . formatSyrianCurrency($amount) . ' ل.س ('
+        . ($left > 0 ? 'المتبقي ' . formatSyrianCurrency($left) . ' ل.س' : 'مدفوع بالكامل') . ')';
+}
+
 // متابعة العلاج: بالتاريخ المحدد، أو بعد المدة المختارة من تاريخ العلاج
 function createTreatmentFollowUp($pdo, $treatment_id, $patient_id, $treatment_date, $period, $date, $priority, $notes, $doctor_id) {
     if (!$date && $period) {
@@ -121,10 +196,11 @@ if ($post_action === 'save_progress') {
         if (!$stmt->fetchColumn()) {
             $error_message = 'خطأ في حفظ تقدم العلاج: العلاج غير موجود';
         } else {
-            $stmt = $pdo->prepare("UPDATE treatments SET treatment_stages = ?, treatment_details = ?, updated_at = NOW() WHERE id = ?");
+            $stmt = $pdo->prepare("UPDATE treatments SET treatment_stages = ?, treatment_details = ?, completion_notes = ?, updated_at = NOW() WHERE id = ?");
             $stmt->execute([
                 json_encode(cleanStages($_POST['treatment_stages'] ?? '[]'), JSON_UNESCAPED_UNICODE),
                 $_POST['treatment_details'] ?? '',
+                trim($_POST['completion_notes'] ?? ''),
                 $treatment_id,
             ]);
             $success_message = 'تم حفظ تقدم العلاج بنجاح';
@@ -152,56 +228,82 @@ if ($post_action === 'complete_treatment') {
         $error_message = 'لا يمكن إكمال العلاج حتى يتم إكمال جميع مراحل العلاج التالية:<br>• '
                        . implode('<br>• ', array_map(fn($s) => htmlspecialchars($s['title']), $pending));
     } else {
-        foreach ($stages as &$stage) {
-            // مراحل أُغلقت بإنهاء العلاج دون تنفيذها تُعلَّم كذلك
-            if (!$stage['completed']) {
-                $stage['skipped'] = true;
-                if ($stage['notes'] === '') {
-                    $stage['notes'] = 'لم تُنفَّذ - أُغلقت عند إنهاء العلاج';
-                }
-            }
-            $stage['completed'] = true;
-            $stage['completedDate'] = $stage['completedDate'] ?? $today;
-            if ($stage['notes'] === '') {
-                $stage['notes'] = 'تم إكمال هذه المرحلة';
-            }
-        }
-        unset($stage);
-
         try {
-            $stmt = $pdo->prepare("
-                UPDATE treatments
-                SET status = 'completed', completed_at = NOW(), completion_notes = ?, treatment_stages = ?,
-                    treatment_details = ?, updated_at = NOW()
-                WHERE id = ?
-            ");
-            $stmt->execute([
-                trim($_POST['completion_notes'] ?? ''),
-                json_encode($stages, JSON_UNESCAPED_UNICODE),
-                $_POST['treatment_details'] ?? '',
-                $treatment_id,
-            ]);
-            logTreatmentActivity($pdo, $doctor_id, 'complete_treatment', $treatment_id, 'تم إكمال العلاج للمريض');
-
-            // "إنهاء وبدء علاج جديد": الانتقال مباشرة لعلاج جديد لنفس المريض
-            if (($_POST['after_complete'] ?? '') === 'new_treatment') {
-                $stmt = $pdo->prepare("SELECT patient_id FROM treatments WHERE id = ?");
-                $stmt->execute([$treatment_id]);
-                if ($completed_patient_id = $stmt->fetchColumn()) {
-                    header('Location: treatment_new.php?patient_id=' . (int)$completed_patient_id . '&completed=1');
-                    exit;
-                }
+            // ضمن معاملة واحدة: لا يكتمل العلاج دون دفعته ولا العكس
+            $pdo->beginTransaction();
+            // قفل العلاج: إرسال النموذج مرتين لا يسجل الدفعة مرتين
+            $stmt = $pdo->prepare("SELECT patient_id, status, cost FROM treatments WHERE id = ? FOR UPDATE");
+            $stmt->execute([$treatment_id]);
+            $current = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$current) {
+                $pdo->rollBack();
+                header('Location: treatments.php'); // العلاج غير موجود
+                exit;
             }
-            header('Location: treatments.php?completed=1');
+            $completed_patient_id = (int)$current['patient_id'];
+            if ($current['status'] === 'completed') {
+                $pdo->rollBack();
+                $_SESSION['patient_profile_error'] = 'هذا العلاج مكتمل من قبل، ولم يُسجَّل أي تغيير جديد';
+                header('Location: patient_profile.php?id=' . $completed_patient_id . '#treatments');
+                exit;
+            }
+
+            // التكلفة تُدخل هنا فقط لعلاج لم تُسجَّل له تكلفة
+            $cost = (float)$current['cost'] ? (float)$current['cost'] : (postedCost() ?? $current['cost']);
+            if ($cost <= 99999999.99) {
+                $stmt = $pdo->prepare("
+                    UPDATE treatments
+                    SET status = 'completed', completed_at = NOW(), completion_notes = ?, treatment_stages = ?,
+                        treatment_details = ?, cost = ?, updated_at = NOW()
+                    WHERE id = ?
+                ");
+                $stmt->execute([
+                    trim($_POST['completion_notes'] ?? ''),
+                    json_encode(closeStages($stages, $today), JSON_UNESCAPED_UNICODE),
+                    $_POST['treatment_details'] ?? '',
+                    $cost,
+                    $treatment_id,
+                ]);
+            }
+
+            $payment = postedPayment();
+            $due = round($cost - (treatmentPaidAmounts($completed_patient_id)[$treatment_id] ?? 0), 2);
+            $payment_amount = $payment['mode'] === 'full' ? $due : round((float)$payment['amount'], 2);
+            if ($missing = paymentMissing($payment, $payment_amount, $cost, $due)) {
+                throw new InvalidArgumentException('أكمل قبل إنهاء العلاج: ' . implode('، ', $missing));
+            }
+            $payment_message = '';
+            if ($payment['mode']) {
+                $payment_message = recordTreatmentPayment($completed_patient_id, $treatment_id, $payment, $payment_amount, $cost);
+            } else {
+                updatePatientPaymentStatuses($completed_patient_id); // قد تكون التكلفة أُدخلت الآن
+            }
+            logTreatmentActivity($pdo, $doctor_id, 'complete_treatment', $treatment_id, 'تم إكمال العلاج للمريض');
+            $pdo->commit();
+
+            if (($_POST['after_complete'] ?? '') === 'new_treatment') {
+                // "إنهاء وبدء علاج جديد": الانتقال مباشرة لعلاج جديد لنفس المريض
+                $_SESSION['treatment_completed_message'] = 'تم إنهاء العلاج السابق' . ($payment_message ?: ' بنجاح');
+                header('Location: treatment_new.php?patient_id=' . $completed_patient_id . '&completed=1');
+            } else {
+                $_SESSION['patient_profile_success'] = 'تم إكمال العلاج' . ($payment_message ?: ' بنجاح');
+                header('Location: patient_profile.php?id=' . $completed_patient_id . '#treatments');
+            }
             exit;
-        } catch (PDOException $e) {
-            $error_message = 'خطأ في إكمال العلاج: ' . htmlspecialchars($e->getMessage());
+        } catch (InvalidArgumentException | PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $error_message = ($e instanceof PDOException ? 'خطأ في إكمال العلاج: ' : '') . htmlspecialchars($e->getMessage());
         }
     }
 }
 
 if (isset($_GET['completed']) && !$post_action) {
-    $success_message = 'تم إنهاء العلاج السابق بنجاح، يمكنك الآن تسجيل العلاج الجديد';
+    $success_message = ($_SESSION['treatment_completed_message'] ?? 'تم إنهاء العلاج السابق بنجاح') . '، يمكنك الآن تسجيل العلاج الجديد';
+    unset($_SESSION['treatment_completed_message']);
+} elseif (isset($_GET['updated']) && !$post_action) {
+    $success_message = 'تم تحديث العلاج بنجاح'; // العودة من صفحة تعديل العلاج
 }
 
 // ---------- حفظ علاج جديد ----------
@@ -213,10 +315,14 @@ if ($post_action === 'save_treatment') {
     $teeth = parseTeeth($_POST['selected_teeth'] ?? '[]');
     $stages = cleanStages($_POST['treatment_stages'] ?? '[]');
     $appointment_id = (int)($_POST['appointment_id'] ?? 0) ?: null;
-    $cost = trim((string)($_POST['cost'] ?? '')) !== '' ? max(0, round((float)$_POST['cost'], 2)) : null;
+    $cost = postedCost();
     $period = in_array((int)($_POST['follow_up_period'] ?? 0), [3, 6, 9], true) ? (int)$_POST['follow_up_period'] : 0;
     $followup_date = validDate($_POST['next_appointment_date'] ?? '') ? $_POST['next_appointment_date'] : null;
     $priority = array_key_exists($_POST['follow_up_priority'] ?? '', FOLLOWUP_PRIORITY_LABELS) ? $_POST['follow_up_priority'] : 'normal';
+    $payment = postedPayment();
+    $payment_amount = $payment['mode'] === 'full' ? (float)$cost : round((float)$payment['amount'], 2);
+    // "حفظ وإكمال العلاج": أُنجز العلاج بكل مراحله في الجلسة نفسها
+    $complete_now = !empty($_POST['complete_now']);
 
     $missing = [];
     try {
@@ -239,6 +345,7 @@ if ($post_action === 'save_treatment') {
         if ($followup_date && $followup_date < $today) {
             $missing[] = 'موعد متابعة لاحق لليوم';
         }
+        $missing = array_merge($missing, paymentMissing($payment, $payment_amount, $cost, $cost));
         // الموعد يجب أن يخص المريض نفسه
         if ($appointment_id) {
             $stmt = $pdo->prepare("SELECT patient_id FROM appointments WHERE id = ?");
@@ -259,15 +366,17 @@ if ($post_action === 'save_treatment') {
             $pdo->beginTransaction();
             $stmt = $pdo->prepare("
                 INSERT INTO treatments (patient_id, appointment_id, treatment_date, treatment_type,
-                                        symptoms, diagnosis, treatment_details, medications, cost,
-                                        next_appointment_date, notes, doctor_id, teeth_numbers, treatment_stages)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        symptoms, diagnosis, treatment_details, medications, cost, agreed_cost_note,
+                                        next_appointment_date, notes, doctor_id, teeth_numbers, treatment_stages,
+                                        status, completed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, NOW(), NULL))
             ");
             $stmt->execute([
                 $patient_id, $appointment_id, $treatment_date, $treatment_type,
                 trim($_POST['symptoms'] ?? ''), trim($_POST['diagnosis'] ?? ''), trim($_POST['treatment_details'] ?? ''),
-                trim($_POST['medications'] ?? ''), $cost, $followup_date, trim($_POST['notes'] ?? ''), $doctor_id,
-                json_encode($teeth), json_encode($stages, JSON_UNESCAPED_UNICODE),
+                trim($_POST['medications'] ?? ''), $cost, mb_substr(trim($_POST['agreed_cost_note'] ?? ''), 0, 500) ?: null, $followup_date, trim($_POST['notes'] ?? ''), $doctor_id,
+                json_encode($teeth), json_encode($complete_now ? closeStages($stages, $today) : $stages, JSON_UNESCAPED_UNICODE),
+                $complete_now ? 'completed' : 'in_progress', (int)$complete_now,
             ]);
             $treatment_id = $pdo->lastInsertId();
             // الأسنان محفوظة في teeth_numbers (FDI)؛ جدول tooth_treatments يقبل ترقيم 1-32 فقط ولا تقرؤه أي صفحة
@@ -284,7 +393,27 @@ if ($post_action === 'save_treatment') {
             createTreatmentFollowUp($pdo, $treatment_id, $patient_id, $treatment_date, $period, $followup_date,
                                     $priority, trim($_POST['follow_up_notes'] ?? ''), $doctor_id);
 
+            // ضمن نفس المعاملة: لا يُحفظ العلاج دون دفعته ولا العكس (وتُحدَّث حالة دفع العلاج)
+            $payment_message = '';
+            if ($payment['mode']) {
+                $payment_message = recordTreatmentPayment($patient_id, $treatment_id, $payment, $payment_amount, $cost);
+            } else {
+                // قد يكون للمريض رصيد زائد يُخصم من المستحق على العلاج الجديد
+                updatePatientPaymentStatuses($patient_id);
+            }
+
+            if ($complete_now) {
+                logTreatmentActivity($pdo, $doctor_id, 'complete_treatment', $treatment_id, 'تم حفظ العلاج وإكماله للمريض');
+            }
             $pdo->commit();
+            if ($complete_now) {
+                $_SESSION['patient_profile_success'] = 'تم حفظ العلاج وإكماله' . ($payment_message ?: ' بنجاح');
+                header('Location: patient_profile.php?id=' . $patient_id . '#treatments');
+                exit;
+            }
+            if ($payment_message) {
+                $_SESSION['new_treatment_message'] = 'تم حفظ العلاج' . $payment_message;
+            }
             header('Location: treatments.php?new_treatment=1');
             exit;
         } catch (PDOException $e) {
@@ -364,15 +493,14 @@ try {
         $stages_by_option[$s['treatment_option_id']][] = ['title' => $s['title_ar'], 'desc' => (string)$s['description_ar'], 'duration' => (string)$s['duration_ar']];
     }
     $option_rows = $pdo->query("
-        SELECT id, treatment_type_code, name_ar, description_ar, price
-        FROM treatment_options WHERE is_active = 1
+        SELECT * FROM treatment_options WHERE is_active = 1
         ORDER BY treatment_type_code, display_order, name_ar
     ")->fetchAll(PDO::FETCH_ASSOC);
     $options_by_type = [];
     foreach ($option_rows as $o) {
         $options_by_type[$o['treatment_type_code']][] = [
             'id' => (int)$o['id'], 'name' => $o['name_ar'], 'desc' => (string)$o['description_ar'],
-            'price' => (float)$o['price'], 'stages' => $stages_by_option[$o['id']] ?? [],
+            'price' => (float)$o['price'], 'unit' => $o['price_unit'] ?? 'tooth', 'stages' => $stages_by_option[$o['id']] ?? [],
         ];
     }
     $types = [];
@@ -390,7 +518,8 @@ try {
 
 // الحالة الأولى للنموذج
 $initial = ['patientId' => null, 'appointmentId' => null, 'teeth' => [], 'dentition' => null, 'type' => null, 'options' => null,
-            'stages' => [], 'date' => $today, 'cost' => null, 'discount' => 0, 'fields' => [], 'followup' => null];
+            'stages' => [], 'date' => $today, 'cost' => null, 'discount' => 0, 'fields' => [], 'followup' => null, 'payment' => null,
+            'paid' => 0, 'costOpen' => false];
 if ($view_mode) {
     // إكمال علاج محفوظ
     $saved_options = [];
@@ -411,9 +540,28 @@ if ($view_mode) {
         'fields' => [
             'symptoms' => (string)$view_treatment['symptoms'], 'diagnosis' => (string)$view_treatment['diagnosis'],
             'treatment_details' => (string)$view_treatment['treatment_details'], 'medications' => (string)$view_treatment['medications'],
-            'notes' => (string)$view_treatment['notes'],
+            'notes' => (string)$view_treatment['notes'], 'completion_notes' => (string)$view_treatment['completion_notes'],
         ],
     ]);
+    // المدفوع قبل الآن؛ وعلاج بلا تكلفة مسجلة تُدخل تكلفته هنا وتُحسب له دفعاته المرتبطة به
+    $initial['costOpen'] = !(float)$view_treatment['cost'];
+    if ($initial['costOpen']) {
+        $stmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE treatment_id = ?");
+        $stmt->execute([$view_treatment['id']]);
+        $initial['paid'] = (float)$stmt->fetchColumn();
+    } else {
+        $initial['paid'] = treatmentPaidAmounts($view_treatment['patient_id'])[$view_treatment['id']] ?? 0;
+    }
+    if ($post_action === 'complete_treatment') {
+        // تعذّر الإكمال: تبقى المراحل والدفعة كما أدخلها الطبيب
+        $initial['stages'] = $stages;
+        $initial['payment'] = postedPayment();
+        $initial['fields']['treatment_details'] = (string)($_POST['treatment_details'] ?? '');
+        $initial['fields']['completion_notes'] = (string)($_POST['completion_notes'] ?? '');
+        if ($initial['costOpen']) {
+            $initial['cost'] = postedCost() ?? $initial['cost'];
+        }
+    }
 } elseif ($form_post) {
     // إعادة تعبئة النموذج بعد خطأ في الحفظ
     $option_ids = json_decode($_POST['option_ids'] ?? '[]', true);
@@ -426,13 +574,14 @@ if ($view_mode) {
         'options' => is_array($option_ids) ? array_map('intval', $option_ids) : [],
         'stages' => cleanStages($_POST['treatment_stages'] ?? '[]'),
         'date' => $_POST['treatment_date'] ?? $today,
-        'cost' => trim((string)($_POST['cost'] ?? '')) !== '' ? $_POST['cost'] : null,
+        'cost' => postedCost(),
         'discount' => (float)($_POST['discount'] ?? 0),
         'fields' => array_combine(TEXT_FIELDS, array_map(fn($k) => is_string($_POST[$k] ?? null) ? $_POST[$k] : '', TEXT_FIELDS)),
         'followup' => [
             'period' => (string)($_POST['follow_up_period'] ?? ''), 'date' => (string)($_POST['next_appointment_date'] ?? ''),
             'priority' => (string)($_POST['follow_up_priority'] ?? 'normal'), 'notes' => (string)($_POST['follow_up_notes'] ?? ''),
         ],
+        'payment' => $payment,
     ]);
 } else {
     // روابط جاهزة: ?patient_id= أو ?appointment_id= (من المواعيد أو ملف المريض)
@@ -505,6 +654,8 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             <?php if ($view_mode): ?>
                 <input type="hidden" name="treatment_id" value="<?= (int)$view_treatment['id'] ?>">
                 <input type="hidden" name="force_complete" id="forceComplete" value="">
+            <?php else: ?>
+                <input type="hidden" name="complete_now" id="completeNow" value="">
             <?php endif; ?>
             <input type="hidden" name="selected_teeth" id="selectedTeeth" value="[]">
             <input type="hidden" name="treatment_stages" id="stagesJson" value="[]">
@@ -601,11 +752,82 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                         </div>
                         <div class="total">
                             <span>التكلفة الإجمالية</span>
-                            <span class="total-box"><input class="field" type="number" id="costInput" name="cost" min="0" step="any" inputmode="decimal" placeholder="0" aria-label="التكلفة الإجمالية"> ل.س</span>
+                            <span class="total-box"><input class="field" type="text" id="costInput" name="cost" data-money dir="ltr" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="التكلفة الإجمالية"> ل.س</span>
                         </div>
                         <div class="total-foot">
                             <span class="hint" id="costHint"></span>
                             <button type="button" class="link" id="costAuto" hidden></button>
+                            <?php if ($view_mode): ?>
+                                <a class="link" id="editTreatment" href="treatments.php?action=edit&amp;id=<?= (int)$view_treatment['id'] ?>&amp;back=complete"><i class="far fa-pen-to-square"></i> تعديل العلاج والتكلفة</a>
+                            <?php endif; ?>
+                        </div>
+                        <?php if (!$view_mode): ?>
+                        <details class="more" id="agreedBox">
+                            <summary><i class="fas fa-plus"></i>الكلفة المتفق عليها (إعادة التأهيل)</summary>
+                            <div class="inner">
+                                <div>
+                                    <label class="lbl" for="agreedNote">ملاحظة الكلفة المتفق عليها</label>
+                                    <textarea class="field" id="agreedNote" name="agreed_cost_note" maxlength="500" placeholder="مثال: الاتفاق على 15,000,000 ل.س لكامل الحالة، تُدفع على 3 دفعات"></textarea>
+                                    <div class="hint">ملاحظة للاطلاع، لا تغيّر التكلفة الإجمالية ولا رصيد المريض.</div>
+                                </div>
+                            </div>
+                        </details>
+                        <?php elseif ((string)($view_treatment['agreed_cost_note'] ?? '') !== ''): ?>
+                        <div class="agreed"><b><i class="fas fa-handshake"></i> الكلفة المتفق عليها (إعادة التأهيل)</b><p><?= nl2br(htmlspecialchars($view_treatment['agreed_cost_note'])) ?></p></div>
+                        <?php endif; ?>
+                    </section>
+
+                    <section class="card">
+                        <h2 class="card-title"><i class="fas fa-hand-holding-dollar"></i>الدفعة<span class="pay-state" id="payState" hidden></span></h2>
+                        <div class="seg3" id="payModes" role="radiogroup" aria-label="تسجيل دفعة مع العلاج">
+                            <label class="pill"><input type="radio" name="payment_mode" value="" checked><span>بدون دفعة<small>تُسجَّل لاحقاً</small></span></label>
+                            <label class="pill"><input type="radio" name="payment_mode" value="partial"><span>دفعة جزئية<small>تحديد المبلغ</small></span></label>
+                            <label class="pill"><input type="radio" name="payment_mode" value="full"><span>دفع كامل<small><?= $view_mode ? 'كل المتبقي' : 'كل التكلفة' ?></small></span></label>
+                        </div>
+                        <div class="pay-body" id="payBody" hidden>
+                            <div id="payAmountBox">
+                                <label class="lbl" for="payAmount">المبلغ المدفوع الآن <span class="req">*</span></label>
+                                <div class="pay-amount">
+                                    <span class="total-box"><input class="field" type="text" id="payAmount" name="payment_amount" data-money dir="ltr" inputmode="decimal" autocomplete="off" placeholder="0" aria-describedby="payHint"> ل.س</span>
+                                    <span class="pay-quick" role="group" aria-label="نسبة من <?= $view_mode ? 'المتبقي' : 'التكلفة' ?>">
+                                        <button type="button" class="btn sm" data-pct="25">25%</button>
+                                        <button type="button" class="btn sm" data-pct="50">50%</button>
+                                        <button type="button" class="btn sm" data-pct="75">75%</button>
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="hint" id="payHint" aria-live="polite"></div>
+
+                            <div class="pay-sum" id="paySum">
+                                <div class="pay-bar" aria-hidden="true"><i id="payBar"></i></div>
+                                <div class="pay-figs" id="payFigs">
+                                    <span>التكلفة<b id="payCost"></b></span>
+                                    <span id="payBeforeBox" hidden>المدفوع سابقاً<b id="payBefore"></b></span>
+                                    <span class="now">المدفوع الآن<b id="payNow"></b></span>
+                                    <span class="left">المتبقي<b id="payLeft"></b></span>
+                                </div>
+                            </div>
+
+                            <div>
+                                <span class="lbl">طريقة الدفع</span>
+                                <div class="pay-methods" role="radiogroup" aria-label="طريقة الدفع">
+                                    <?php foreach (PAYMENT_METHODS as $value => $label): ?>
+                                        <label class="pill"><input type="radio" name="payment_method" value="<?= $value ?>"<?= $value === 'cash' ? ' checked' : '' ?>><span><i class="fas <?= ['cash' => 'fa-money-bill-wave', 'card' => 'fa-credit-card', 'bank_transfer' => 'fa-building-columns', 'insurance' => 'fa-user-shield'][$value] ?>"></i><?= $label ?></span></label>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+
+                            <div class="grid2">
+                                <div>
+                                    <label class="lbl" for="payReceipt">رقم الإيصال <span class="optional">(اختياري)</span></label>
+                                    <input class="field" type="text" id="payReceipt" name="receipt_number" maxlength="50" autocomplete="off">
+                                </div>
+                                <div>
+                                    <label class="lbl" for="payNotes">ملاحظات الدفعة <span class="optional">(اختياري)</span></label>
+                                    <input class="field" type="text" id="payNotes" name="payment_notes" maxlength="500">
+                                </div>
+                            </div>
+                            <div class="hint"><i class="fas fa-circle-info"></i> تُسجَّل الدفعة بتاريخ اليوم وترتبط بهذا العلاج في حساب المريض.</div>
                         </div>
                     </section>
 
@@ -666,7 +888,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                 </div>
 
                 <section class="card stages-card">
-                    <h2 class="card-title"><i class="fas fa-route"></i>مراحل العلاج</h2>
+                    <h2 class="card-title"><i class="fas fa-route"></i>مراحل العلاج<button type="button" class="btn sm stages-all" id="stagesAll" hidden></button></h2>
                     <div class="progress" aria-hidden="true"><i id="progBar"></i></div>
                     <div class="prog-meta"><span id="progText"></span><span id="progTime"></span></div>
                     <ol class="stages" id="stages"></ol>
@@ -685,248 +907,26 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                     <?php if ($view_mode): ?>
                         <button type="button" class="btn" id="saveProgressBtn"><i class="fas fa-save"></i> حفظ التقدم</button>
                         <button type="submit" class="btn indigo" name="after_complete" value="new_treatment"><i class="fas fa-forward"></i> إنهاء وبدء علاج جديد</button>
-                        <button type="submit" class="btn primary" id="completeBtn"><i class="fas fa-check"></i> إكمال العلاج</button>
+                        <button type="submit" class="btn primary" id="completeBtn"><i class="fas fa-check"></i> <span id="completeLabel">إكمال العلاج</span></button>
                     <?php else: ?>
-                        <button type="submit" class="btn primary"><i class="fas fa-floppy-disk"></i> حفظ العلاج</button>
+                        <button type="submit" class="btn primary" id="saveBtn"><i class="fas fa-floppy-disk"></i> <span id="saveLabel">حفظ العلاج</span></button>
+                        <button type="submit" class="btn indigo" id="saveCompleteBtn"><i class="fas fa-check-double"></i> حفظ وإكمال العلاج</button>
                     <?php endif; ?>
                 </div>
             </div>
         </form>
     </div>
 
-    <script src="../assets/js/patient-search.js"></script>
+    <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
+    <script src="../assets/js/money-input.js?v=<?= filemtime(__DIR__ . '/../assets/js/money-input.js') ?>"></script>
+    <script src="../assets/js/dental-chart.js?v=<?= @filemtime(__DIR__ . '/../assets/js/dental-chart.js') ?: 1 ?>"></script>
     <script>
-    /* ================= مخطط الأسنان (design/dental-chart.html) ================= */
-    (function () {
-        const root = document.getElementById('dentalChart');
-        const svg = document.getElementById('dcSvg');
-
-        /* عرض التاج بالمليمتر (تقريبي) لكل موضع */
-        const WIDTH = {
-            perm: { u: { 1: 8.5, 2: 6.5, 3: 7.5, 4: 7, 5: 6.5, 6: 10, 7: 9, 8: 8.5 }, l: { 1: 5.3, 2: 5.9, 3: 6.9, 4: 7, 5: 7.1, 6: 11, 7: 10.5, 8: 10 } },
-            prim: { u: { 1: 6.5, 2: 5.1, 3: 7, 4: 7.3, 5: 8.2 }, l: { 1: 4.2, 2: 4.7, 3: 5, 4: 7.7, 5: 9.9 } }
-        };
-        const TYPE = { perm: { 1: 'inc', 2: 'inc', 3: 'can', 4: 'pre', 5: 'pre', 6: 'mol', 7: 'mol', 8: 'mol' },
-                       prim: { 1: 'inc', 2: 'inc', 3: 'can', 4: 'mol', 5: 'mol' } };
-        const NAME = {
-            perm: { 1: 'القاطعة المركزية', 2: 'القاطعة الجانبية', 3: 'الناب', 4: 'الضاحك الأول', 5: 'الضاحك الثاني', 6: 'الرحى الأولى', 7: 'الرحى الثانية', 8: 'الرحى الثالثة (العقل)' },
-            prim: { 1: 'القاطعة المركزية اللبنية', 2: 'القاطعة الجانبية اللبنية', 3: 'الناب اللبني', 4: 'الرحى اللبنية الأولى', 5: 'الرحى اللبنية الثانية' }
-        };
-        const QNAME = { 1: 'علوي أيمن', 2: 'علوي أيسر', 3: 'سفلي أيسر', 4: 'سفلي أيمن' };
-        /* تسلسل الأسنان في كل ربع حسب نوع الإطباق */
-        const SEQ = {
-            perm: [1, 2, 3, 4, 5, 6, 7, 8].map(p => ({ k: 'perm', p })),
-            prim: [1, 2, 3, 4, 5].map(p => ({ k: 'prim', p })),
-            mixed: [{ k: 'perm', p: 1 }, { k: 'perm', p: 2 }, { k: 'prim', p: 3 }, { k: 'prim', p: 4 }, { k: 'prim', p: 5 }, { k: 'perm', p: 6 }]
-        };
-        const ARCH = { perm: { u: [285, 215], l: [272, 205] }, mixed: { u: [258, 188], l: [246, 180] }, prim: { u: [205, 145], l: [196, 138] } };
-
-        let set = 'perm';
-        let readonly = false;
-        const selected = new Set();
-        let teeth = []; // {n, q}
-
-        const fdi = (q, k, p) => (k === 'prim' ? q + 4 : q) * 10 + p;
-        const baseQ = n => { const q = Math.floor(n / 10); return q > 4 ? q - 4 : q; };
-        const info = n => {
-            const q = Math.floor(n / 10), k = q > 4 ? 'prim' : 'perm', p = n % 10;
-            return { name: NAME[k][p] || ('السن ' + n), loc: QNAME[baseQ(n)] || '', k };
-        };
-
-        /* أشكال التيجان (منظر إطباقي) — المحور y السالب = الجهة الدهليزية */
-        const f = v => v.toFixed(1);
-        function rrect(hw, hd, r) {
-            return `M${f(-hw + r)} ${f(-hd)}H${f(hw - r)}Q${f(hw)} ${f(-hd)} ${f(hw)} ${f(-hd + r)}V${f(hd - r)}Q${f(hw)} ${f(hd)} ${f(hw - r)} ${f(hd)}H${f(-hw + r)}Q${f(-hw)} ${f(hd)} ${f(-hw)} ${f(hd - r)}V${f(-hd + r)}Q${f(-hw)} ${f(-hd)} ${f(-hw + r)} ${f(-hd)}Z`;
-        }
-        function shape(type, w, d) {
-            const hw = w / 2, hd = d / 2;
-            if (type === 'inc') return {
-                crown: `M${f(-hw)} ${f(-hd * .3)}C${f(-hw)} ${f(-hd * 1.08)} ${f(hw)} ${f(-hd * 1.08)} ${f(hw)} ${f(-hd * .3)}C${f(hw)} ${f(hd * .35)} ${f(hw * .42)} ${f(hd)} 0 ${f(hd)}C${f(-hw * .42)} ${f(hd)} ${f(-hw)} ${f(hd * .35)} ${f(-hw)} ${f(-hd * .3)}Z`,
-                groove: `M${f(-hw * .68)} ${f(-hd * .42)}Q0 ${f(-hd * .62)} ${f(hw * .68)} ${f(-hd * .42)}M0 ${f(hd * .25)}v${f(hd * .35)}` };
-            if (type === 'can') return {
-                crown: `M0 ${f(-hd)}C${f(hw * .8)} ${f(-hd)} ${f(hw)} ${f(-hd * .25)} ${f(hw * .88)} ${f(hd * .25)}C${f(hw * .62)} ${f(hd * .95)} ${f(-hw * .62)} ${f(hd * .95)} ${f(-hw * .88)} ${f(hd * .25)}C${f(-hw)} ${f(-hd * .25)} ${f(-hw * .8)} ${f(-hd)} 0 ${f(-hd)}Z`,
-                groove: `M${f(-hw * .55)} ${f(-hd * .05)}L0 ${f(-hd * .55)}L${f(hw * .55)} ${f(-hd * .05)}M0 ${f(-hd * .55)}V${f(hd * .45)}` };
-            if (type === 'pre') return {
-                crown: rrect(hw, hd, Math.min(hw, hd) * .85),
-                groove: `M${f(-hw * .55)} ${f(hd * .02)}Q0 ${f(hd * .16)} ${f(hw * .55)} ${f(hd * .02)}` };
-            return { /* mol */
-                crown: rrect(hw, hd, Math.min(hw, hd) * .5),
-                groove: `M${f(-hw * .66)} ${f(hd * .08)}C${f(-hw * .2)} ${f(-hd * .12)} ${f(hw * .2)} ${f(hd * .18)} ${f(hw * .66)} ${f(-hd * .06)}M${f(-hw * .06)} ${f(-hd * .68)}C${f(hw * .12)} ${f(-hd * .2)} ${f(-hw * .12)} ${f(hd * .22)} ${f(hw * .06)} ${f(hd * .68)}` };
-        }
-        const DEPTH = { inc: { u: .92, l: 1.15 }, can: { u: 1.1, l: 1.1 }, pre: { u: 1.28, l: 1.12 }, mol: { u: 1.08, l: 1.0 } };
-
-        /* القوس السني: نصف قطع ناقص نوزّع عليه الأسنان حسب عرضها */
-        function arcTable(a, b) {
-            const N = 360, th = [0], s = [0];
-            let px = 0, py = 0;
-            for (let i = 1; i <= N; i++) {
-                const t = (Math.PI / 2) * i / N, x = a * Math.sin(t), y = b * (1 - Math.cos(t));
-                s.push(s[i - 1] + Math.hypot(x - px, y - py)); th.push(t); px = x; py = y;
-            }
-            return { th, s, L: s[N] };
-        }
-        function thetaAt(tab, len) {
-            let i = 1;
-            while (i < tab.s.length - 1 && tab.s[i] < len) i++;
-            const r = (len - tab.s[i - 1]) / (tab.s[i] - tab.s[i - 1] || 1);
-            return tab.th[i - 1] + r * (tab.th[i] - tab.th[i - 1]);
-        }
-
-        function render() {
-            const seq = SEQ[set], cx = 380, mid = 350, gap = 38;
-            let html = '', idx = 0;
-            teeth = [];
-            ['u', 'l'].forEach(jaw => {
-                const [a, b] = ARCH[set][jaw];
-                const tab = arcTable(a, b);
-                const up = jaw === 'u';
-                const apexY = up ? mid - gap - b : mid + gap + b;
-                const widths = seq.map(t => WIDTH[t.k][jaw][t.p]);
-                const g = 1.6, sum = widths.reduce((x, y) => x + y, 0);
-                const scale = (tab.L * .985 - g * (seq.length - .5)) / sum;
-
-                // اللثة
-                const gumPts = [];
-                for (let i = 0; i <= 40; i++) { const t = (Math.PI / 2) * i / 40; gumPts.push([a * Math.sin(t), b * (1 - Math.cos(t))]); }
-                const pts = [...gumPts.slice().reverse().map(([x, y]) => [cx - x, y]), ...gumPts.slice(1).map(([x, y]) => [cx + x, y])]
-                    .map(([x, y]) => `${f(x)},${f(up ? apexY + y : apexY - y)}`).join(' ');
-                html += `<polyline class="gum" points="${pts}" stroke-width="${f(Math.min(scale, 7) * 9)}"/>`;
-
-                [-1, 1].forEach(sx => {
-                    // sx=-1 : يسار الشاشة = يمين المريض (الربع 1 علوياً، 4 سفلياً)
-                    const q = up ? (sx < 0 ? 1 : 2) : (sx < 0 ? 4 : 3);
-                    let run = g / 2;
-                    seq.forEach((t, i) => {
-                        const w = widths[i] * scale, type = TYPE[t.k][t.p];
-                        const d = w * DEPTH[type][jaw];
-                        const th = thetaAt(tab, run + w / 2);
-                        run += w + g;
-                        const x = cx + sx * a * Math.sin(th);
-                        const y = up ? apexY + b * (1 - Math.cos(th)) : apexY - b * (1 - Math.cos(th));
-                        const phi = Math.atan2(b * Math.sin(th), a * Math.cos(th)) * 180 / Math.PI;
-                        const sy = up ? 1 : -1;
-                        const rad = phi * Math.PI / 180;
-                        const nx = sx * Math.sin(rad), ny = -sy * Math.cos(rad);
-                        const off = d / 2 + 13;
-                        const n = fdi(q, t.k, t.p), sh = shape(type, w, d), inf = info(n);
-                        teeth.push({ n, q });
-                        html += `<g class="tooth ${t.k === 'prim' ? 'prim' : ''} ${selected.has(n) ? 'on' : ''}" data-n="${n}" tabindex="${readonly ? -1 : 0}" role="checkbox"
-                                   aria-checked="${selected.has(n)}" aria-label="${n} ${inf.name} ${inf.loc}" style="--i:${idx++}">
-                                   <title>${n} — ${inf.name} (${inf.loc})</title>
-                                   <g transform="translate(${f(x)} ${f(y)}) scale(${sx} ${sy}) rotate(${f(phi)})">
-                                     <path class="crown" d="${sh.crown}"/><path class="groove" d="${sh.groove}"/>
-                                   </g>
-                                   <text class="num" x="${f(x + nx * off)}" y="${f(y + ny * off)}">${n}</text>
-                                 </g>`;
-                    });
-                });
-            });
-
-            // خط المنتصف والتسميات
-            html = `<line class="mid" x1="380" y1="20" x2="380" y2="680"/>
-                    <text class="side" x="18" y="${mid + 4}">يمين المريض</text>
-                    <text class="side" x="742" y="${mid + 4}" text-anchor="end">يسار المريض</text>
-                    <text class="jaw" x="380" y="${mid - 8}">الفك العلوي</text>
-                    <text class="jaw" x="380" y="${mid + 20}">الفك السفلي</text>` + html;
-            svg.innerHTML = html;
-
-            // إبقاء المحدد الموجود فقط في الإطباق الحالي (عدا عرض علاج محفوظ)
-            if (!readonly) {
-                const valid = new Set(teeth.map(t => t.n));
-                [...selected].forEach(n => { if (!valid.has(n)) selected.delete(n); });
-            }
-            renderQuads();
-            sync();
-        }
-
-        function renderQuads() {
-            const order = [1, 2, 4, 3]; // يطابق ترتيب المخطط بصرياً
-            document.getElementById('dcQuads').innerHTML = order.map(q => {
-                const ns = teeth.filter(t => t.q === q).map(t => t.n);
-                const sorted = [...ns].sort((x, y) => x - y), runs = [];
-                sorted.forEach(n => { const r = runs[runs.length - 1]; (r && n === r[1] + 1) ? r[1] = n : runs.push([n, n]); });
-                const range = runs.map(([x, y]) => x === y ? `${x}` : `${x}-${y}`).join(', ');
-                return `<button type="button" class="quad" data-q="${q}" dir="rtl">
-                          <span><b>الربع ${q} <bdi dir="ltr">(${range})</bdi></b><small>${QNAME[q]}</small></span>
-                          <span class="cnt" data-cnt="${q}">0/${ns.length}</span></button>`;
-            }).join('');
-        }
-
-        function sync() {
-            svg.querySelectorAll('.tooth').forEach(g => {
-                const on = selected.has(+g.dataset.n);
-                g.classList.toggle('on', on);
-                g.setAttribute('aria-checked', on);
-            });
-            [1, 2, 3, 4].forEach(q => {
-                const ns = teeth.filter(t => t.q === q).map(t => t.n);
-                const c = ns.filter(n => selected.has(n)).length;
-                const el = document.querySelector(`[data-cnt="${q}"]`);
-                if (el) { el.textContent = `${c}/${ns.length}`; el.parentElement.classList.toggle('full', c === ns.length); }
-            });
-            const list = [...selected].sort((a, b) => a - b);
-            document.getElementById('dcCount').textContent = list.length;
-            const ul = document.getElementById('dcList');
-            ul.innerHTML = list.length ? list.map(n => {
-                const i = info(n);
-                return `<li><span class="n ${i.k === 'prim' ? 'm' : ''}">${n}</span>
-                        <span class="t">${i.name}<small>${i.loc}${i.k === 'prim' ? '، لبني' : ''}</small></span>
-                        <button type="button" class="chip-x" data-rm="${n}" aria-label="إزالة السن ${n}">×</button></li>`;
-            }).join('') : `<p class="empty">${readonly ? 'لم تُسجَّل أسنان لهذا العلاج.' : 'اضغط على أي سن في المخطط لإضافته، أو اختر ربعاً كاملاً من الأزرار أسفل المخطط.'}</p>`;
-            root.dispatchEvent(new CustomEvent('teeth-change', { detail: { dentition: set, teeth: list } }));
-        }
-
-        function toggleGroup(ns) {
-            const all = ns.every(n => selected.has(n));
-            ns.forEach(n => all ? selected.delete(n) : selected.add(n));
-            sync();
-        }
-
-        svg.addEventListener('click', e => {
-            const g = e.target.closest('.tooth');
-            if (!g || readonly) return;
-            const n = +g.dataset.n;
-            selected.has(n) ? selected.delete(n) : selected.add(n);
-            sync();
-        });
-        svg.addEventListener('keydown', e => {
-            if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('tooth')) {
-                e.preventDefault();
-                e.target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-            }
-        });
-        document.getElementById('dcQuads').addEventListener('click', e => {
-            const b = e.target.closest('.quad');
-            if (b && !readonly) toggleGroup(teeth.filter(t => t.q === +b.dataset.q).map(t => t.n));
-        });
-        root.querySelector('.actions').addEventListener('click', e => {
-            const a = e.target.closest('[data-act]')?.dataset.act;
-            if (!a || readonly) return;
-            if (a === 'clear') { selected.clear(); sync(); return; }
-            const pick = a === 'all' ? teeth : teeth.filter(t => a === 'upper' ? t.q <= 2 : t.q >= 3);
-            pick.forEach(t => selected.add(t.n));
-            sync();
-        });
-        document.getElementById('dcList').addEventListener('click', e => {
-            const n = e.target.dataset.rm;
-            if (n && !readonly) { selected.delete(+n); sync(); }
-        });
-
-        /* واجهة الدمج مع باقي الصفحة */
-        window.DentalChart = {
-            get: () => [...selected].sort((a, b) => a - b),
-            set: arr => { selected.clear(); arr.forEach(n => selected.add(+n)); render(); },
-            dentition: t => { set = t; render(); },
-            readonly: v => { readonly = !!v; root.classList.toggle('is-readonly', readonly); render(); }
-        };
-        render();
-    })();
-
     /* ================= صفحة العلاج (design/new-treatment.html) ================= */
     (function () {
         const DATA = <?= json_encode($page_data, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const RO = DATA.mode === 'complete'; // إكمال علاج محفوظ: البيانات للعرض والمراحل قابلة للتقدم
         const init = DATA.initial;
+        const COST_OPEN = init.costOpen; // علاج محفوظ بلا تكلفة: تُدخل عند إكماله
         const $ = s => document.querySelector(s);
         const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         const money = n => Math.round(n).toLocaleString('en-US') + ' ل.س';
@@ -950,7 +950,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             $('#patientPick').hidden = !!p;
             chip.hidden = !p;
             if (p) {
-                const meta = [p.phone, p.age !== null ? `العمر ${p.age} سنة` : ''].filter(Boolean).join('، ');
+                const meta = [p.phone && '\u200E' + p.phone, p.age !== null ? `العمر ${p.age} سنة` : ''].filter(Boolean).join('، ');
                 chip.innerHTML = `<div class="av">${esc(p.name.trim()[0] || '؟')}</div>
                     <div class="t"><a href="patient_profile.php?id=${p.id}" target="_blank" rel="noopener">${esc(p.name)}</a><small>${esc(meta)}</small></div>
                     ${RO ? '' : '<button type="button" class="x" aria-label="تغيير المريض"><i class="fas fa-xmark"></i></button>'}`;
@@ -1022,7 +1022,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             $('#opts').innerHTML = type.options.length ? type.options.map(o => `<label class="opt${RO ? ' is-readonly' : ''}">
                     <input type="checkbox" value="${o.id}" ${chosen.includes(o.id) ? 'checked' : ''} ${RO ? 'disabled' : ''}>
                     <span class="t">${esc(o.name)}${o.desc ? `<small>${esc(o.desc)}</small>` : ''}</span>
-                    <span class="p">${o.price > 0 ? money(o.price) : '—'}<small>${o.price > 0 ? 'سعر الخيار' : 'حسب الحالة'}</small></span></label>`).join('')
+                    <span class="p">${o.price > 0 ? money(o.price) : '—'}<small>${o.price <= 0 ? 'حسب الحالة' : o.unit === 'jaw' ? 'للفك الواحد' : 'للسن الواحد'}</small></span></label>`).join('')
                 : '<p class="empty">لا توجد خيارات مسجلة لهذا النوع.</p>';
             if (RO && !chosen.length) $('#opts').innerHTML = '<p class="empty">لم تُحدَّد خيارات لهذا العلاج.</p>';
             onOptionsChange(!optionIds);
@@ -1043,8 +1043,13 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
 
         /* ---------- التكلفة ---------- */
         const costInput = $('#costInput');
+        const costNow = () => MoneyInput.value(costInput) || 0;
+        // سعر الخيار للسن أو للفك (مثل الجهاز الأكريلي): يُضرب بعدد الأسنان المحددة أو بعدد الفكوك التي تقع فيها (قبل التحديد يُعرض سعر وحدة واحدة)
+        const isUpper = n => [1, 2, 5, 6].includes(Math.floor(n / 10)); // أرباع الفك العلوي في ترقيم FDI
+        const selectedJaws = () => [...new Set(window.DentalChart.get().map(n => isUpper(n) ? 'العلوي' : 'السفلي'))];
+        const unitCount = o => Math.max(1, (o.unit === 'jaw' ? selectedJaws() : window.DentalChart.get()).length);
         function autoCost() {
-            const sub = selectedOptions().reduce((a, o) => a + o.price, 0);
+            const sub = selectedOptions().reduce((a, o) => a + o.price * unitCount(o), 0);
             const disc = Math.min(100, Math.max(0, +$('#discount').value || 0));
             return { sub, disc, total: sub * (1 - disc / 100) };
         }
@@ -1055,20 +1060,89 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                 lines.innerHTML = '<li class="muted">اختر نوع العلاج لعرض التكلفة.</li>';
             } else {
                 const opts = selectedOptions();
+                // علاج محفوظ: يُعرض الضرب فقط إذا كانت تكلفته محسوبة به (العلاجات الأقدم بسعر سن واحد)
+                const byUnits = !RO || COST_OPEN || Math.round(sub) === Math.round(costNow());
+                const times = o => byUnits ? unitCount(o) : 1;
+                const unitNote = o => {
+                    const jaw = o.unit === 'jaw' && byUnits, jaws = selectedJaws();
+                    if (o.price <= 0) return '';
+                    if (times(o) > 1) return `<small>${money(o.price)} × ${times(o)}${jaw ? ' (الفكان العلوي والسفلي)' : ''}</small>`;
+                    return jaw && jaws.length ? `<small>الفك ${jaws[0]}</small>` : '';
+                };
                 lines.innerHTML = `<li class="muted"><span>عدد الأسنان المحددة</span><span>${n}</span></li>` +
-                    (opts.map(o => `<li><span>${esc(o.name)}</span><span>${o.price > 0 ? money(o.price) : '—'}</span></li>`).join('') || (RO ? '' : '<li class="muted">لم يُختر أي خيار بعد.</li>')) +
+                    (opts.map(o => `<li><span>${esc(o.name)}${unitNote(o)}</span><span>${o.price > 0 ? money(o.price * times(o)) : '—'}</span></li>`).join('') || (RO ? '' : '<li class="muted">لم يُختر أي خيار بعد.</li>')) +
                     (disc && sub && !RO ? `<li class="muted"><span>الخصم ${disc}%</span><span>− ${money(sub * disc / 100)}</span></li>` : '');
-                if (!costManual && !RO) costInput.value = total > 0 ? Math.round(total) : '';
+                if (!costManual && !RO) costInput.value = total > 0 ? MoneyInput.format(Math.round(total)) : '';
             }
             const autoBtn = $('#costAuto');
-            autoBtn.hidden = RO || !costManual || total <= 0;
+            autoBtn.hidden = total <= 0 || (RO ? !COST_OPEN || costNow() === Math.round(total) : !costManual);
             autoBtn.textContent = `احتساب تلقائي (${money(total)})`;
-            $('#costHint').textContent = RO ? '' : (type && selectedOptions().length && sub === 0 ? 'لا يوجد سعر محدد لهذه الخيارات، أدخل التكلفة يدوياً.' : (costManual ? 'تكلفة معدّلة يدوياً.' : ''));
+            $('#costHint').textContent = RO ? (COST_OPEN ? 'لم تُسجَّل تكلفة لهذا العلاج، يمكنك إدخالها هنا.' : '') : (type && selectedOptions().length && sub === 0 ? 'لا يوجد سعر محدد لهذه الخيارات، أدخل التكلفة الإجمالية.' : (costManual ? 'تكلفة معدّلة يدوياً.' : ''));
+            renderPayment();
             summary();
         }
         $('#discount').addEventListener('input', calc);
         costInput.addEventListener('input', () => { costManual = costInput.value !== ''; calc(); });
-        $('#costAuto').addEventListener('click', () => { costManual = false; calc(); });
+        $('#costAuto').addEventListener('click', () => { costManual = RO; costInput.value = MoneyInput.format(Math.round(autoCost().total)); calc(); });
+
+        /* ---------- الدفعة مع علاج جديد أو عند إكمال علاج محفوظ ---------- */
+        const payAmountInput = $('#payAmount');
+        const cents = n => Math.round(n * 100) / 100;
+        const payDue = () => Math.max(0, cents(costNow() - init.paid)); // المستحق قبل هذه الدفعة
+        const payMode = () => document.querySelector('input[name="payment_mode"]:checked')?.value || '';
+        const payNow = () => ({ full: payDue(), partial: MoneyInput.value(payAmountInput) })[payMode()] || 0;
+        // عند الإكمال يبقى الحساب ظاهراً ليرى الطبيب المتبقي قبل أن يختار
+        if (RO) $('#payModes').before($('#paySum'));
+        function payIssue() {
+            const cost = costNow(), due = payDue();
+            if (!payMode()) return '';
+            if (cost <= 0) return 'أدخل تكلفة العلاج أولاً لتسجيل الدفعة';
+            if (payNow() <= 0) return 'أدخل مبلغ الدفعة';
+            return payNow() > due ? `مبلغ الدفعة أكبر من ${due < cost ? 'المتبقي على العلاج' : 'تكلفة العلاج'} (${money(due)})` : '';
+        }
+        function renderPayment() {
+            const cost = costNow(), due = payDue(), before = cents(cost - due);
+            const settled = cost > 0 && due <= 0; // مدفوع بالكامل من قبل: لا دفعة تُسجَّل
+            if (settled) document.querySelector('input[name="payment_mode"][value=""]').checked = true;
+            const mode = payMode(), issue = payIssue(), paid = issue ? 0 : payNow(), left = cents(due - paid);
+            const untouched = mode === 'partial' && cost > 0 && payAmountInput.value === ''; // لم يُكتب المبلغ بعد: ليس خطأً
+            $('#payModes').hidden = settled;
+            $('#payBody').hidden = !mode;
+            $('#payAmountBox').hidden = mode !== 'partial';
+            $('#paySum').hidden = cost <= 0 || (!RO && !!issue);
+            $('#payCost').textContent = money(cost);
+            $('#payBefore').textContent = money(before);
+            $('#payBeforeBox').hidden = before <= 0;
+            $('#payFigs').classList.toggle('has-before', before > 0);
+            $('#payNow').textContent = money(paid);
+            $('#payLeft').textContent = money(left);
+            $('#paySum').classList.toggle('is-full', left <= 0);
+            $('#payBar').style.width = (cost > 0 ? (before + paid) / cost * 100 : 0) + '%';
+            const hint = $('#payHint');
+            hint.textContent = untouched ? 'اكتب المبلغ أو اختر نسبة من التكلفة.' : issue;
+            hint.hidden = !hint.textContent;
+            hint.classList.toggle('err', !!issue && !untouched);
+            payAmountInput.classList.toggle('invalid', !!issue && !untouched);
+            document.querySelectorAll('.pay-quick button').forEach(b => {
+                b.disabled = cost <= 0;
+                b.classList.toggle('on', paid > 0 && paid === Math.round(due * b.dataset.pct / 100));
+            });
+            const state = $('#payState'), key = left <= 0 ? 'full' : before + paid > 0 ? 'part' : 'none';
+            state.hidden = cost <= 0;
+            state.className = 'pay-state is-' + key;
+            state.textContent = { none: 'غير مدفوع', part: 'مدفوع جزئياً', full: 'مدفوع بالكامل' }[key];
+            if (RO) $('#completeLabel').textContent = mode ? 'إكمال مع الدفعة' : 'إكمال العلاج';
+            else $('#saveLabel').textContent = mode ? 'حفظ العلاج والدفعة' : 'حفظ العلاج';
+        }
+        document.querySelectorAll('input[name="payment_mode"]').forEach(r => r.addEventListener('change', () => {
+            calc();
+            if (payMode() === 'partial') payAmountInput.focus();
+        }));
+        payAmountInput.addEventListener('input', calc);
+        document.querySelectorAll('.pay-quick button').forEach(b => b.addEventListener('click', () => {
+            payAmountInput.value = MoneyInput.format(Math.round(payDue() * b.dataset.pct / 100));
+            calc();
+        }));
 
         /* ---------- المراحل ---------- */
         // دقائق تقريبية من نص المدة ("15 دقيقة"، "ساعة"، "1-2 ساعة")؛ المدد بالأيام والأشهر لا تُجمع
@@ -1080,12 +1154,29 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             if (/ساع/.test(t)) return (n || 1) * 60;
             return n || null;
         }
+        const allStagesDone = () => stages.length > 0 && stages.every(s => s.completed);
+        function setStage(s, done, bulk = false) {
+            s.completed = done;
+            s.completedDate = done ? DATA.today : null;
+            s.bulk = bulk; // أُكملت مع غيرها دفعة واحدة: يُتراجع عنها معاً
+            if (!done) s.skipped = false;
+        }
+        const completeAllStages = () => stages.filter(s => !s.completed).forEach(s => setStage(s, true, true));
+        $('#stagesAll').addEventListener('click', () => {
+            if (allStagesDone()) {
+                const bulk = stages.filter(s => s.bulk);
+                (bulk.length ? bulk : stages.slice(-1)).forEach(s => setStage(s, false));
+            } else {
+                completeAllStages();
+            }
+            renderStages();
+        });
         function buildStages() {
             const prev = new Map(stages.map(s => [s.key, s]));
             stages = selectedOptions().flatMap(o => o.stages.map((st, i) => {
                 const key = o.id + ':' + i, old = prev.get(key);
                 return { key, option_id: o.id, optName: o.name, title: st.title, description: st.desc, duration: st.duration,
-                         completed: old ? old.completed : false, completedDate: old ? old.completedDate : null, notes: old ? old.notes : '' };
+                         completed: old ? old.completed : false, completedDate: old ? old.completedDate : null, notes: old ? old.notes : '', bulk: !!old?.bulk };
             }));
             renderStages();
         }
@@ -1097,7 +1188,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                 const opts = selectedOptions();
                 ol.innerHTML = `<li class="stages-empty">${RO ? 'لا توجد مراحل مسجلة لهذا العلاج، يمكنك إكماله مباشرة.'
                     : !type || !opts.length ? 'تظهر مراحل العلاج بعد اختيار نوعه وخياراته.'
-                    : 'لا توجد مراحل محددة للخيارات المختارة. يمكنك حفظ العلاج بدونها، أو إضافة مراحل من <a href="treatment_stages_management.php">إدارة مراحل العلاج</a>.'}</li>`;
+                    : 'لا توجد مراحل محددة للخيارات المختارة. يمكنك حفظ العلاج بدونها. تُضاف المراحل من حساب الإدارة.'}</li>`;
             } else {
                 ol.innerHTML = stages.map((s, i) => {
                     const st = s.completed ? 'done' : i === current ? 'current' : '';
@@ -1123,6 +1214,10 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             $('#progTime').textContent = remaining ? `المتبقي ≈ ${remaining} دقيقة` : '';
             const all = stages.map(s => minutesOf(s.duration)).filter(Boolean).reduce((a, m) => a + m, 0);
             $('#durationOut').textContent = all ? `≈ ${all} دقيقة` : '—';
+            $('#stagesAll').hidden = !total;
+            $('#stagesAll').innerHTML = allStagesDone() ? '<i class="fas fa-rotate-left"></i> تراجع' : '<i class="fas fa-check-double"></i> إكمال الكل';
+            // علاج جديد اكتملت كل مراحله يُحفظ مكتملاً
+            if (!RO) $('#saveBtn').hidden = allStagesDone();
             syncStages();
             summary();
         }
@@ -1139,16 +1234,11 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         $('#stages').addEventListener('click', e => {
             const d = e.target.closest('[data-done]'), b = e.target.closest('[data-back]');
             if (d) {
-                const s = stages[+d.dataset.done];
-                s.completed = true;
-                s.completedDate = DATA.today;
+                setStage(stages[+d.dataset.done], true);
                 renderStages();
             }
             if (b) {
-                const s = stages[+b.dataset.back - 1];
-                s.completed = false;
-                s.completedDate = null;
-                s.skipped = false;
+                setStage(stages[+b.dataset.back - 1], false);
                 renderStages();
             }
         });
@@ -1178,11 +1268,21 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             $('#saveSum').innerHTML = `<span>المريض: <b>${p ? esc(p.name) : '—'}</b></span>
                 <span>العلاج: <b>${type ? esc(type.name) : esc(init.typeName || '—')}</b></span>
                 <span>الأسنان: <b>${window.DentalChart.get().length}</b></span>
-                <span>الإجمالي: <b>${costInput.value !== '' ? money(+costInput.value) : '—'}</b></span>`;
+                <span>الإجمالي: <b>${costInput.value !== '' ? money(costNow()) : '—'}</b></span>` +
+                (payMode() && !payIssue() ? `<span>المدفوع الآن: <b>${money(payNow())}</b></span>` : '');
         }
         function showError(text) {
             $('#saveSum').innerHTML = `<span class="err"><i class="fas fa-circle-exclamation"></i> ${text}</span>`;
         }
+
+        // منع الحفظ المزدوج (نقرتان متتاليتان تعنيان علاجاً ودفعة مكررين)
+        let saving = false;
+        function setSaving(on) {
+            saving = on;
+            // بعد الإرسال: تعطيل الزر المضغوط قبله يُسقط قيمته من النموذج
+            setTimeout(() => document.querySelectorAll('.savebar button').forEach(b => { b.disabled = on; }));
+        }
+        window.addEventListener('pageshow', e => { if (e.persisted) setSaving(false); });
 
         $('#treatmentForm').addEventListener('submit', e => {
             syncStages();
@@ -1192,7 +1292,34 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                 if (!window.DentalChart.get().length) missing.push('الأسنان');
                 if (!type) missing.push('نوع العلاج');
                 if (!$('#tDate').value) missing.push('تاريخ العلاج');
-                if (missing.length) { e.preventDefault(); showError('أكمل قبل الحفظ: ' + missing.join('، ')); }
+                const issue = payIssue();
+                if (missing.length || issue || saving) {
+                    e.preventDefault();
+                    if (saving) return;
+                    showError(missing.length ? 'أكمل قبل الحفظ: ' + missing.join('، ') : issue);
+                    if (!missing.length) (costNow() > 0 ? payAmountInput : costInput).focus();
+                    return;
+                }
+                const completing = allStagesDone() || e.submitter?.id === 'saveCompleteBtn';
+                if (completing && !allStagesDone() && stages.length) {
+                    if (!confirm('سيُحفظ العلاج مكتملاً، وتُسجَّل هذه المراحل مكتملة بتاريخ اليوم:\n' +
+                                 stages.filter(s => !s.completed).map(s => '• ' + s.title).join('\n') + '\n\nهل تريد المتابعة؟')) {
+                        e.preventDefault();
+                        return;
+                    }
+                    completeAllStages();
+                    renderStages();
+                }
+                $('#completeNow').value = completing ? '1' : '';
+                setSaving(true);
+                return;
+            }
+            const issue = payIssue();
+            if (issue || saving) {
+                e.preventDefault();
+                if (saving) return;
+                showError(issue);
+                (costNow() > 0 ? payAmountInput : costInput).focus();
                 return;
             }
             // إنهاء العلاج: المراحل غير المنفَّذة تحتاج تأكيد الطبيب
@@ -1203,24 +1330,44 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                 return;
             }
             $('#forceComplete').value = pending.length ? '1' : '';
+            setSaving(true);
+        });
+        // Enter في حقل المبلغ كان سيضغط أول زر في الشريط ويُنهي العلاج
+        if (RO) $('#treatmentForm').addEventListener('keydown', e => {
+            if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault();
         });
 
-        $('#saveProgressBtn')?.addEventListener('click', async () => {
-            const btn = $('#saveProgressBtn');
-            syncStages();
+        // ما يحفظه زر "حفظ التقدم": المراحل وتفاصيل العلاج
+        const progressState = () => { syncStages(); return $('#stagesJson').value + $('#details').value; };
+        let savedProgress = null;
+
+        async function saveProgress() {
+            const btn = $('#saveProgressBtn'), state = progressState();
             const fd = new FormData($('#treatmentForm'));
+            let saved = false;
             fd.set('action', 'save_progress');
             fd.set('ajax', '1');
             btn.disabled = true;
             try {
                 const res = await (await fetch(location.href, { method: 'POST', body: fd })).json();
-                $('#saveSum').innerHTML = res.ok ? `<span style="color: var(--accent); font-weight: 700;"><i class="fas fa-check-circle"></i> ${esc(res.message)}</span>` : '';
+                saved = res.ok;
+                if (saved) savedProgress = state;
+                $('#saveSum').innerHTML = res.ok ? `<span style="color: var(--accent); font-weight: 700;"><i class="fas fa-check-circle"></i> ${esc(res.message)}</span>` +
+                    (payMode() || (COST_OPEN && costInput.value !== '') ? '<span>التكلفة والدفعة تُسجَّلان عند إكمال العلاج فقط.</span>' : '') : '';
                 if (!res.ok) showError(esc(res.message));
             } catch (err) {
                 showError('تعذّر حفظ التقدم، تحقق من الاتصال وحاول مجدداً');
             }
             btn.disabled = false;
             setTimeout(summary, 4000);
+            return saved;
+        }
+        $('#saveProgressBtn')?.addEventListener('click', saveProgress);
+        // الانتقال إلى تعديل العلاج يحفظ أولاً ما أُنجز من المراحل ولم يُحفظ بعد
+        $('#editTreatment')?.addEventListener('click', async e => {
+            if (e.ctrlKey || e.metaKey || e.shiftKey || progressState() === savedProgress) return;
+            e.preventDefault();
+            if (await saveProgress()) location.href = e.target.closest('a').href;
         });
 
         /* ---------- الحالة الأولى ---------- */
@@ -1231,6 +1378,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         });
         detailsDirty = !!(init.fields && init.fields.treatment_details);
         if (['symptoms', 'diagnosis', 'medications', 'notes'].some(k => (init.fields || {})[k])) $('#moreDetails').open = true;
+        if ((init.fields || {}).agreed_cost_note) $('#agreedBox').open = true;
 
         if (init.patientId && patientById(init.patientId)) {
             patientSelect.value = String(init.patientId);
@@ -1251,7 +1399,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         if (RO) window.DentalChart.readonly(true);
         window.DentalChart.set(init.teeth);
 
-        if (init.cost !== null && init.cost !== '') { costInput.value = Math.round(+init.cost * 100) / 100; costManual = true; }
+        if (init.cost !== null && init.cost !== '') { costInput.value = MoneyInput.format(Math.round(+init.cost * 100) / 100); costManual = true; }
         $('#discount').value = init.discount || 0;
         if (init.type) pickType(init.type, init.options || []);
         if (init.stages && init.stages.length) {
@@ -1269,13 +1417,25 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             $('#fPriority').value = init.followup.priority || 'normal';
             $('#fNotes').value = init.followup.notes || '';
         }
+        if (init.payment) {
+            const mode = document.querySelector(`input[name="payment_mode"][value="${init.payment.mode}"]`);
+            const method = [...document.querySelectorAll('input[name="payment_method"]')].find(r => r.value === init.payment.method);
+            if (mode) mode.checked = true;
+            if (method) method.checked = true;
+            payAmountInput.value = MoneyInput.format(init.payment.amount);
+            $('#payReceipt').value = init.payment.receipt;
+            $('#payNotes').value = init.payment.notes;
+        }
 
         if (RO) {
             // البيانات الأساسية للعرض فقط؛ تُحفظ المراحل وتفاصيل العلاج وملاحظات الإنهاء
-            document.querySelectorAll('.type, input[name="dentition_type"], #discount, #costInput, #tDate, #symptoms, #diagnosis, #meds, #notes')
+            document.querySelectorAll('.type, input[name="dentition_type"], #discount, #tDate, #symptoms, #diagnosis, #meds, #notes' + (COST_OPEN ? '' : ', #costInput'))
                 .forEach(el => { el.disabled = true; });
+        } else if (costManual && costNow() === Math.round(autoCost().total)) {
+            costManual = false; // نموذج أُعيد بعد خطأ وتكلفته محسوبة تلقائياً: تبقى تتبع عدد الأسنان
         }
         calc();
+        if (!<?= $error_message ? 'true' : 'false' ?>) savedProgress = progressState();
     })();
     </script>
 </body>

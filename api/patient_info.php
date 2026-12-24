@@ -22,6 +22,9 @@ $pdo = $db->getConnection();
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
 $patient_id = $_GET['id'] ?? $_POST['patient_id'] ?? 0;
 
+// الأرصدة والمدفوعات غير متاحة لحساب السكرتيرة
+$can_view_balance = in_array($_SESSION['user_role'] ?? '', ['doctor', 'admin'], true);
+
 try {
     switch ($action) {
         case 'get_patient_info':
@@ -36,10 +39,9 @@ try {
                        COUNT(t.id) as total_treatments,
                        MAX(t.treatment_date) as last_treatment_date,
                        COALESCE(SUM(t.cost), 0) as total_cost,
-                       COALESCE(SUM(pay.amount), 0) as total_paid
+                       (SELECT COALESCE(SUM(pay.amount), 0) FROM payments pay WHERE pay.patient_id = p.id) as total_paid
                 FROM patients p
                 LEFT JOIN treatments t ON p.id = t.patient_id
-                LEFT JOIN payments pay ON p.id = pay.patient_id
                 WHERE p.id = ? AND p.status = 'active'
                 GROUP BY p.id
             ");
@@ -52,6 +54,9 @@ try {
             
             // إضافة الرصيد المتبقي
             $patient['remaining_balance'] = $patient['total_cost'] - $patient['total_paid'];
+            if (!$can_view_balance) {
+                unset($patient['total_cost'], $patient['total_paid'], $patient['remaining_balance']);
+            }
             
             echo json_encode([
                 'success' => true,
@@ -370,18 +375,24 @@ try {
             // حساب الرصيد
             $remaining_balance = $treatment_stats['total_cost'] - $payment_stats['total_paid'];
             
+            $statistics = [
+                'treatments' => $treatment_stats,
+                'payments' => $payment_stats,
+                'dental' => $dental_stats,
+                'balance' => [
+                    'total_cost' => $treatment_stats['total_cost'],
+                    'total_paid' => $payment_stats['total_paid'],
+                    'remaining_balance' => $remaining_balance
+                ]
+            ];
+            if (!$can_view_balance) {
+                unset($statistics['payments'], $statistics['balance'],
+                      $statistics['treatments']['total_cost'], $statistics['treatments']['avg_treatment_cost']);
+            }
+            
             echo json_encode([
                 'success' => true,
-                'statistics' => [
-                    'treatments' => $treatment_stats,
-                    'payments' => $payment_stats,
-                    'dental' => $dental_stats,
-                    'balance' => [
-                        'total_cost' => $treatment_stats['total_cost'],
-                        'total_paid' => $payment_stats['total_paid'],
-                        'remaining_balance' => $remaining_balance
-                    ]
-                ]
+                'statistics' => $statistics
             ]);
             break;
             

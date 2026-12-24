@@ -39,7 +39,7 @@ try {
     $financial_stats['total_revenue'] = $pdo->query("SELECT COALESCE(SUM(amount), 0) FROM payments")->fetchColumn();
     $financial_stats['today_revenue'] = $pdo->query("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE DATE(payment_date) = CURDATE()")->fetchColumn();
     $financial_stats['month_revenue'] = $pdo->query("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE MONTH(payment_date) = MONTH(CURDATE()) AND YEAR(payment_date) = YEAR(CURDATE())")->fetchColumn();
-    $financial_stats['unpaid_amount'] = $pdo->query("SELECT COALESCE(SUM(t.cost), 0) - COALESCE(SUM(p.amount), 0) as unpaid FROM treatments t LEFT JOIN payments p ON t.patient_id = p.patient_id")->fetchColumn();
+    $financial_stats['unpaid_amount'] = $pdo->query("SELECT (SELECT COALESCE(SUM(cost), 0) FROM treatments) - (SELECT COALESCE(SUM(amount), 0) FROM payments)")->fetchColumn();
 
     // إحصائيات الأطباء
     $doctor_stats = [];
@@ -48,11 +48,13 @@ try {
         SELECT u.full_name, u.id,
                COUNT(DISTINCT a.id) as appointments_today,
                COUNT(DISTINCT t.id) as treatments_today,
-               COALESCE(SUM(p.amount), 0) as revenue_today
+               (SELECT COALESCE(SUM(p.amount), 0) FROM payments p
+                WHERE DATE(p.payment_date) = CURDATE()
+                  AND p.patient_id IN (SELECT td.patient_id FROM treatments td WHERE td.doctor_id = u.id AND DATE(td.treatment_date) = CURDATE())
+               ) as revenue_today
         FROM users u
         LEFT JOIN appointments a ON u.id = a.created_by AND DATE(a.appointment_date) = CURDATE()
         LEFT JOIN treatments t ON u.id = t.doctor_id AND DATE(t.treatment_date) = CURDATE()
-        LEFT JOIN payments p ON t.patient_id = p.patient_id AND DATE(p.payment_date) = CURDATE()
         WHERE u.role = 'doctor' AND u.is_active = 1
         GROUP BY u.id, u.full_name
         ORDER BY appointments_today DESC, treatments_today DESC

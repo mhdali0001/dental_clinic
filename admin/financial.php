@@ -75,7 +75,8 @@ try {
                     COUNT(DISTINCT p.created_by) as active_staff,
                     COALESCE(SUM(CASE WHEN p.payment_method = 'cash' THEN p.amount ELSE 0 END), 0) as cash_revenue,
                     COALESCE(SUM(CASE WHEN p.payment_method = 'card' THEN p.amount ELSE 0 END), 0) as card_revenue,
-                    COALESCE(SUM(CASE WHEN p.payment_method = 'transfer' THEN p.amount ELSE 0 END), 0) as transfer_revenue
+                    COALESCE(SUM(CASE WHEN p.payment_method = 'bank_transfer' THEN p.amount ELSE 0 END), 0) as transfer_revenue,
+                    COALESCE(SUM(CASE WHEN p.payment_method = 'insurance' THEN p.amount ELSE 0 END), 0) as insurance_revenue
                 FROM payments p
                 WHERE {$where_clause}
             ");
@@ -86,24 +87,32 @@ try {
             $financial_data['profit_analysis'] = $pdo->prepare("
                 SELECT
                     COALESCE(SUM(t.cost), 0) as total_treatments_cost,
-                    COALESCE(SUM(p.amount), 0) as total_payments,
-                    (COALESCE(SUM(t.cost), 0) - COALESCE(SUM(p.amount), 0)) as outstanding_amount,
                     COUNT(DISTINCT t.id) as total_treatments,
                     COUNT(DISTINCT CASE WHEN t.payment_status = 'paid' THEN t.id END) as paid_treatments,
                     COUNT(DISTINCT CASE WHEN t.payment_status = 'partial' THEN t.id END) as partial_treatments,
                     COUNT(DISTINCT CASE WHEN t.payment_status = 'unpaid' THEN t.id END) as unpaid_treatments
                 FROM treatments t
-                LEFT JOIN payments p ON t.patient_id = p.patient_id AND DATE(p.payment_date) BETWEEN ? AND ?
                 WHERE DATE(t.treatment_date) BETWEEN ? AND ?
                 " . ($doctor_id !== 'all' ? "AND t.doctor_id = ?" : "")
             );
 
-            $profit_params = [$date_from, $date_to, $date_from, $date_to];
+            $profit_params = [$date_from, $date_to];
             if ($doctor_id !== 'all') {
                 $profit_params[] = $doctor_id;
             }
             $financial_data['profit_analysis']->execute($profit_params);
             $financial_data['profit_analysis'] = $financial_data['profit_analysis']->fetch(PDO::FETCH_ASSOC);
+
+            // المدفوع من تكلفة علاجات الفترة، والمتبقي عليها
+            $stmt = $pdo->prepare("
+                SELECT t.id, t.patient_id FROM treatments t
+                WHERE DATE(t.treatment_date) BETWEEN ? AND ?
+                " . ($doctor_id !== 'all' ? "AND t.doctor_id = ?" : "")
+            );
+            $stmt->execute($profit_params);
+            $period_paid = sumTreatmentsPaid($stmt->fetchAll(PDO::FETCH_ASSOC));
+            $financial_data['profit_analysis']['total_payments'] = $period_paid;
+            $financial_data['profit_analysis']['outstanding_amount'] = $financial_data['profit_analysis']['total_treatments_cost'] - $period_paid;
 
             // إيرادات حسب الطبيب
             $financial_data['by_doctor'] = $pdo->prepare("
@@ -158,7 +167,8 @@ try {
                         COUNT(DISTINCT p.patient_id) as unique_patients,
                         COALESCE(SUM(CASE WHEN p.payment_method = 'cash' THEN p.amount ELSE 0 END), 0) as cash_revenue,
                         COALESCE(SUM(CASE WHEN p.payment_method = 'card' THEN p.amount ELSE 0 END), 0) as card_revenue,
-                        COALESCE(SUM(CASE WHEN p.payment_method = 'transfer' THEN p.amount ELSE 0 END), 0) as transfer_revenue
+                        COALESCE(SUM(CASE WHEN p.payment_method = 'bank_transfer' THEN p.amount ELSE 0 END), 0) as transfer_revenue,
+                        COALESCE(SUM(CASE WHEN p.payment_method = 'insurance' THEN p.amount ELSE 0 END), 0) as insurance_revenue
                     FROM payments p
                     WHERE DATE(p.payment_date) = ?
                     " . ($doctor_id !== 'all' ? "AND p.created_by = ?" : "") . "
@@ -181,7 +191,8 @@ try {
                         'unique_patients' => 0,
                         'cash_revenue' => 0,
                         'card_revenue' => 0,
-                        'transfer_revenue' => 0
+                        'transfer_revenue' => 0,
+                        'insurance_revenue' => 0
                     ];
                 }
 
@@ -198,15 +209,16 @@ try {
                     pt.name as patient_name,
                     pt.phone as patient_phone,
                     u.full_name as staff_name,
-                    t.treatment_type,
+                    COALESCE(tt.name_ar, t.treatment_type) as type_name,
                     t.cost as treatment_cost,
                     t.treatment_date
                 FROM payments p
                 JOIN patients pt ON p.patient_id = pt.id
                 LEFT JOIN users u ON p.created_by = u.id
                 LEFT JOIN treatments t ON p.treatment_id = t.id
+                LEFT JOIN treatment_types tt ON tt.code = t.treatment_type
                 WHERE {$where_clause}
-                ORDER BY p.payment_date DESC, p.created_at DESC
+                ORDER BY p.payment_date DESC, p.id DESC
             ");
             $financial_data['detailed_payments']->execute($params);
             $financial_data['detailed_payments'] = $financial_data['detailed_payments']->fetchAll(PDO::FETCH_ASSOC);
@@ -339,9 +351,9 @@ try {
                     <label class="block text-gray-700 font-medium mb-2">طريقة الدفع</label>
                     <select name="payment_method" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
                         <option value="all" <?= $payment_method === 'all' ? 'selected' : '' ?>>جميع الطرق</option>
-                        <option value="cash" <?= $payment_method === 'cash' ? 'selected' : '' ?>>نقدي</option>
-                        <option value="card" <?= $payment_method === 'card' ? 'selected' : '' ?>>بطاقة</option>
-                        <option value="transfer" <?= $payment_method === 'transfer' ? 'selected' : '' ?>>تحويل</option>
+                        <?php foreach (PAYMENT_METHODS as $value => $label): ?>
+                            <option value="<?= $value ?>" <?= $payment_method === $value ? 'selected' : '' ?>><?= $label ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
 
@@ -462,6 +474,13 @@ try {
                                 </div>
                                 <span class="text-purple-600 font-bold"><?= number_format($financial_data['overview']['transfer_revenue']) ?> ل.س</span>
                             </div>
+                            <div class="flex justify-between items-center p-3 bg-yellow-50 rounded-lg">
+                                <div class="flex items-center">
+                                    <i class="fas fa-shield-alt text-yellow-600 ml-3"></i>
+                                    <span class="font-medium">تأمين</span>
+                                </div>
+                                <span class="text-yellow-600 font-bold"><?= number_format($financial_data['overview']['insurance_revenue']) ?> ل.س</span>
+                            </div>
                         </div>
                     </div>
 
@@ -568,6 +587,7 @@ try {
                                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">نقدي</th>
                                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">بطاقة</th>
                                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">تحويل</th>
+                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">تأمين</th>
                             </tr>
                         </thead>
                         <tbody class="bg-white divide-y divide-gray-200">
@@ -584,6 +604,7 @@ try {
                                     <td class="px-4 py-4 whitespace-nowrap text-sm text-green-600"><?= number_format($day['cash_revenue']) ?> ل.س</td>
                                     <td class="px-4 py-4 whitespace-nowrap text-sm text-blue-600"><?= number_format($day['card_revenue']) ?> ل.س</td>
                                     <td class="px-4 py-4 whitespace-nowrap text-sm text-purple-600"><?= number_format($day['transfer_revenue']) ?> ل.س</td>
+                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-yellow-600"><?= number_format($day['insurance_revenue']) ?> ل.س</td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -617,16 +638,16 @@ try {
                                     <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900">
                                         <?= date('Y/m/d', strtotime($payment['payment_date'])) ?>
                                         <br>
-                                        <span class="text-xs text-gray-500"><?= date('H:i', strtotime($payment['created_at'])) ?></span>
+                                        <span class="text-xs text-gray-500"><?= date('H:i', strtotime($payment['payment_date'])) ?></span>
                                     </td>
                                     <td class="px-4 py-4 whitespace-nowrap">
                                         <div>
                                             <p class="text-sm font-medium text-gray-900"><?= htmlspecialchars($payment['patient_name']) ?></p>
-                                            <p class="text-xs text-gray-500"><?= htmlspecialchars($payment['patient_phone']) ?></p>
+                                            <p class="text-xs text-gray-500"><span class="edsm-phone"><?= htmlspecialchars($payment['patient_phone']) ?></span></p>
                                         </div>
                                     </td>
                                     <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900">
-                                        <?= htmlspecialchars($payment['treatment_type'] ?? 'غير محدد') ?>
+                                        <?= htmlspecialchars($payment['type_name'] ?? 'غير محدد') ?>
                                         <?php if ($payment['treatment_cost']): ?>
                                             <br><span class="text-xs text-gray-500">تكلفة: <?= number_format($payment['treatment_cost']) ?> ل.س</span>
                                         <?php endif; ?>
@@ -635,9 +656,9 @@ try {
                                     <td class="px-4 py-4 whitespace-nowrap">
                                         <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full
                                             <?= $payment['payment_method'] === 'cash' ? 'bg-green-100 text-green-800' :
-                                               ($payment['payment_method'] === 'card' ? 'bg-blue-100 text-blue-800' : 'bg-purple-100 text-purple-800') ?>">
-                                            <?= $payment['payment_method'] === 'cash' ? 'نقدي' :
-                                               ($payment['payment_method'] === 'card' ? 'بطاقة' : 'تحويل') ?>
+                                               ($payment['payment_method'] === 'card' ? 'bg-blue-100 text-blue-800' :
+                                               ($payment['payment_method'] === 'insurance' ? 'bg-yellow-100 text-yellow-800' : 'bg-purple-100 text-purple-800')) ?>">
+                                            <?= PAYMENT_METHODS[$payment['payment_method']] ?? htmlspecialchars($payment['payment_method']) ?>
                                         </span>
                                     </td>
                                     <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900"><?= htmlspecialchars($payment['receipt_number'] ?? '-') ?></td>

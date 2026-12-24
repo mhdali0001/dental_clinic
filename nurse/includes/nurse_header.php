@@ -44,12 +44,6 @@ $navItems = [
         'icon' => 'fas fa-clock',
         'label' => 'قائمة الانتظار',
         'badge' => null
-    ],
-    'patient_balance' => [
-        'url' => 'patient_balance.php',
-        'icon' => 'fas fa-wallet',
-        'label' => 'أرصدة المرضى',
-        'badge' => null
     ]
 ];
 
@@ -89,17 +83,6 @@ try {
         $waitingCount = $stmt->fetchColumn();
         if ($waitingCount > 0) {
             $navItems['waiting_list']['badge'] = $waitingCount;
-        }
-
-        // Patients with unpaid balances
-        $stmt = $pdo->prepare("
-            SELECT COUNT(DISTINCT patient_id) FROM payments
-            WHERE status = 'pending' OR amount_due > amount_paid
-        ");
-        $stmt->execute();
-        $unpaidBalances = $stmt->fetchColumn();
-        if ($unpaidBalances > 0) {
-            $navItems['patient_balance']['badge'] = $unpaidBalances;
         }
     }
 } catch (PDOException $e) {

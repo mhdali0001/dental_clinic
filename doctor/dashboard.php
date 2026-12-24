@@ -89,9 +89,11 @@ try {
                    p.phone, p.medical_history, p.allergies
             FROM waiting_list wl 
             JOIN patients p ON wl.patient_id = p.id 
+            -- من استُدعي اليوم يبقى ظاهراً للطبيب مع ملاحظته
+            WHERE wl.status = 'waiting' OR (wl.status = 'called' AND DATE(wl.arrival_time) = CURDATE())
             ORDER BY COALESCE(wl.priority = 'emergency', 0) DESC, 
                      COALESCE(wl.priority = 'urgent', 0) DESC, 
-                     COALESCE(wl.arrival_time, wl.created_at) ASC
+                     wl.arrival_time ASC
             LIMIT 10
         ");
         $stmt->execute();
@@ -309,6 +311,9 @@ $currentPage = 'dashboard';
                                                 · <?= htmlspecialchars($appointment['treatment_type']) ?>
                                             <?php endif; ?>
                                         </div>
+                                        <?php if (trim((string)$appointment['notes']) !== ''): ?>
+                                            <div class="edsm-row-note"><i class="far fa-sticky-note"></i><?= htmlspecialchars(trim($appointment['notes'])) ?></div>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                                 <div class="edsm-row-actions">
@@ -356,14 +361,20 @@ $currentPage = 'dashboard';
                                             <?php elseif ($patient['priority'] === 'urgent'): ?>
                                                 <span class="edsm-tag edsm-tag-warning">عاجل</span>
                                             <?php endif; ?>
+                                            <?php if ($patient['status'] === 'called'): ?>
+                                                <span class="edsm-tag edsm-tag-success">تم استدعاؤه</span>
+                                            <?php endif; ?>
                                         </div>
                                         <div class="edsm-row-meta">
-                                            <i class="fas fa-phone-alt text-xs ml-1"></i><span class="edsm-num"><?= htmlspecialchars($patient['phone'] ?? 'غير محدد') ?></span>
+                                            <i class="fas fa-phone-alt text-xs ml-1"></i><span class="edsm-num edsm-phone"><?= htmlspecialchars($patient['phone'] ?? 'غير محدد') ?></span>
                                             · وصل: <span class="edsm-num"><?= $patient['arrival_time'] ? date('H:i', strtotime($patient['arrival_time'])) : 'غير محدد' ?></span>
                                             <?php if (!empty($patient['reason'])): ?>
                                                 · <?= htmlspecialchars($patient['reason']) ?>
                                             <?php endif; ?>
                                         </div>
+                                        <?php if (trim((string)$patient['notes']) !== ''): ?>
+                                            <div class="edsm-row-note"><i class="far fa-sticky-note"></i><?= htmlspecialchars(trim($patient['notes'])) ?></div>
+                                        <?php endif; ?>
                                         <?php if (!empty($patient['medical_history'])): ?>
                                             <div class="text-xs text-red-600 mt-1">
                                                 <i class="fas fa-exclamation-triangle ml-1"></i>تاريخ مرضي: <?= htmlspecialchars($patient['medical_history']) ?>
@@ -465,6 +476,9 @@ $currentPage = 'dashboard';
                                             <?php endif; ?>
                                             · <?= htmlspecialchars($followup['follow_up_reason'] ?? 'متابعة عامة') ?>
                                         </div>
+                                        <?php if (trim((string)$followup['notes']) !== ''): ?>
+                                            <div class="edsm-row-note"><i class="far fa-sticky-note"></i><?= htmlspecialchars(trim($followup['notes'])) ?></div>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                                 <div class="edsm-row-actions">

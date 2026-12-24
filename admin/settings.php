@@ -4,23 +4,22 @@ require_once '../config/database.php';
 require_once '../includes/functions.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
-checkLogin('doctor');
+checkLogin('admin');
 
 // الحصول على اتصال قاعدة البيانات
 $db = getDB();
 $pdo = $db->getConnection();
 
-$doctor_id = $_SESSION['user_id'];
-$success_message = '';
-$error_message = '';
-
 // تحديد التبويب النشط
-$active_tab = $_GET['tab'] ?? 'treatment_types';
+$active_tab = $_GET['tab'] ?? '';
+if (!in_array($active_tab, ['treatment_types', 'treatment_options', 'treatment_stages', 'price_settings'], true)) {
+    $active_tab = 'treatment_types';
+}
 
 // Header configuration
-$pageTitle = 'إعدادات العلاج';
-$pageIcon = 'fas fa-cogs';
-$pageSubtitle = 'إعدادات أنواع العلاج والمراحل';
+$pageTitle = 'العلاجات والأسعار';
+$pageIcon = 'fas fa-tags';
+$pageSubtitle = 'أنواع العلاج وخياراته ومراحله وأسعاره';
 $currentPage = 'settings';
 ?>
 
@@ -92,46 +91,42 @@ $currentPage = 'settings';
             box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
         }
         
-        .sortable {
-            cursor: move;
+        .price-item.is-changed { border-color: #f59e0b; background: #fffbeb; }
+        .price-item.is-invalid { border-color: #dc2626; background: #fef2f2; }
+        .price-item.is-changed .price-note { color: #b45309; font-weight: 600; }
+        .price-item.is-invalid .price-note { color: #dc2626; font-weight: 600; }
+
+        /* الحقل المحدد لا يختفي خلف الشريط العلوي أو شريط التأكيد */
+        html { scroll-padding: 8rem 0 9rem; }
+
+        /* شريط التأكيد يبقى ظاهراً أسفل الشاشة أثناء تصفح قائمة الأسعار */
+        .price-bar {
+            position: sticky;
+            bottom: 12px;
+            z-index: 20;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-top: 24px;
+            padding: 12px 20px;
+            background: white;
+            border: 1px solid #d1d5db;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2);
         }
-        
-        .sortable:hover {
-            background-color: #f8fafc;
-        }
-        
-        .drag-handle {
-            cursor: grab;
-        }
-        
-        .drag-handle:active {
-            cursor: grabbing;
-        }
+        .price-bar button:disabled { opacity: 0.5; cursor: not-allowed; }
     </style>
 </head>
 <body class="bg-gray-50">
-    <?php include 'includes/doctor_header.php'; ?>
+    <?php include 'includes/admin_header.php'; ?>
 
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         
-        <!-- Success/Error Messages -->
-        <?php if ($success_message): ?>
-            <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-6 fade-in">
-                <i class="fas fa-check-circle ml-1"></i>
-                <?= $success_message ?>
-            </div>
-        <?php endif; ?>
-
-        <?php if ($error_message): ?>
-            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6 fade-in">
-                <i class="fas fa-exclamation-triangle ml-1"></i>
-                <?= $error_message ?>
-            </div>
-        <?php endif; ?>
-
         <!-- Navigation Tabs -->
         <div class="mb-8">
-            <nav class="flex space-x-4 space-x-reverse">
+            <nav class="flex flex-wrap gap-3">
                 <button class="tab-button px-6 py-3 rounded-lg border font-medium transition <?= $active_tab === 'treatment_types' ? 'active' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50' ?>" 
                         onclick="switchTab('treatment_types')">
                     <i class="fas fa-list ml-2"></i>
@@ -225,14 +220,6 @@ $currentPage = 'settings';
                             <i class="fas fa-calculator ml-1"></i>
                             تحديث جماعي للأسعار
                         </button>
-                        <a href="add_price_to_treatment_options.php" target="_blank" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition action-button">
-                            <i class="fas fa-database ml-1"></i>
-                            إضافة عمود السعر إلى قاعدة البيانات
-                        </a>
-                        <a href="debug_price_issues.php" target="_blank" class="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg transition action-button">
-                            <i class="fas fa-tools ml-1"></i>
-                            تشخيص المشاكل
-                        </a>
                     </div>
                 </div>
 
@@ -292,7 +279,7 @@ $currentPage = 'settings';
                             </div>
                             <div>
                                 <label class="block text-gray-700 font-medium mb-2">السعر الموحد (ليرة سورية)</label>
-                                <input type="number" id="quickPriceValue" step="0.01" min="0" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" placeholder="0.00">
+                                <input type="text" inputmode="decimal" id="quickPriceValue" data-money dir="ltr" style="text-align: right;" autocomplete="off" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" placeholder="0.00">
                             </div>
                             <button onclick="applyQuickPrice()" class="w-full bg-yellow-500 hover:bg-yellow-600 text-white py-3 rounded-lg transition">
                                 تطبيق السعر على جميع خيارات هذا النوع
@@ -318,9 +305,21 @@ $currentPage = 'settings';
                         <i class="fas fa-list text-blue-500 ml-2"></i>
                         قائمة أسعار خيارات العلاج
                     </h4>
-                    <div id="priceSettingsList">
-                        <!-- سيتم تحميل القائمة هنا -->
-                    </div>
+                    <form id="priceForm" novalidate>
+                        <div id="priceSettingsList" class="space-y-6">
+                            <!-- سيتم تحميل القائمة هنا -->
+                        </div>
+                        <div class="price-bar">
+                            <span id="priceBarText" class="font-medium text-gray-700" aria-live="polite"></span>
+                            <span class="flex gap-3">
+                                <button type="button" id="priceUndo" onclick="undoPrices()" hidden class="px-6 py-2 bg-gray-300 text-gray-700 rounded-lg hover:bg-gray-400 transition">تراجع</button>
+                                <button type="submit" id="priceSave" disabled class="px-6 py-2 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 transition">
+                                    <i class="fas fa-check ml-1"></i>
+                                    تأكيد التعديل
+                                </button>
+                            </span>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>
@@ -329,6 +328,7 @@ $currentPage = 'settings';
     <!-- Modals will be added here via JavaScript -->
     <div id="modalContainer"></div>
 
+    <script src="../assets/js/money-input.js?v=<?= filemtime(__DIR__ . '/../assets/js/money-input.js') ?>"></script>
     <script>
         let currentActiveTab = '<?= $active_tab ?>';
         
@@ -349,8 +349,8 @@ $currentPage = 'settings';
             document.getElementById(tabName + '_content').classList.add('active');
             
             // Add active class to selected tab button
-            event.target.classList.add('active');
-            event.target.classList.remove('bg-white', 'text-gray-700', 'border-gray-300', 'hover:bg-gray-50');
+            event.currentTarget.classList.add('active');
+            event.currentTarget.classList.remove('bg-white', 'text-gray-700', 'border-gray-300', 'hover:bg-gray-50');
             
             currentActiveTab = tabName;
             
@@ -413,22 +413,19 @@ $currentPage = 'settings';
                     <div class="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md transition">
                         <div class="flex items-center justify-between mb-3">
                             <div class="flex items-center">
-                                <i class="${type.icon_class || 'fas fa-tooth'} ${type.icon_color || 'text-blue-600'} text-xl ml-2"></i>
-                                <span class="font-semibold text-gray-900">${type.name_ar}</span>
+                                <i class="${esc(type.icon_class || 'fas fa-tooth')} ${esc(type.icon_color || 'text-blue-600')} text-xl ml-2"></i>
+                                <span class="font-semibold text-gray-900">${esc(type.name_ar)}</span>
                             </div>
                             <div class="flex items-center space-x-2 space-x-reverse">
-                                <button onclick="editTreatmentType('${type.code}')" class="text-blue-600 hover:text-blue-800 p-1">
+                                <button onclick="editTreatmentType('${esc(type.code)}')" class="text-blue-600 hover:text-blue-800 p-1">
                                     <i class="fas fa-edit"></i>
                                 </button>
-                                <button onclick="deleteTreatmentType('${type.code}')" class="text-red-600 hover:text-red-800 p-1">
+                                <button onclick="deleteTreatmentType('${esc(type.code)}')" class="text-red-600 hover:text-red-800 p-1">
                                     <i class="fas fa-trash"></i>
                                 </button>
-                                <div class="drag-handle text-gray-400 hover:text-gray-600 cursor-move p-1">
-                                    <i class="fas fa-grip-vertical"></i>
-                                </div>
                             </div>
                         </div>
-                        <p class="text-sm text-gray-600 mb-2">${type.description_ar || 'لا يوجد وصف'}</p>
+                        <p class="text-sm text-gray-600 mb-2">${esc(type.description_ar || 'لا يوجد وصف')}</p>
                         <div class="flex items-center justify-between text-xs text-gray-500">
                             <span>الترتيب: ${type.display_order || 0}</span>
                             <span class="px-2 py-1 rounded-full ${type.is_active == 1 ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
@@ -484,33 +481,33 @@ $currentPage = 'settings';
                     <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
                         <h4 class="font-semibold text-gray-800 mb-4 flex items-center">
                             <i class="fas fa-folder text-orange-600 ml-2"></i>
-                            ${typeCode}
+                            ${esc(grouped[typeCode][0].treatment_type_name || typeCode)}
                         </h4>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 `;
                 
                 grouped[typeCode].forEach(option => {
-                    const price = option.price ? parseFloat(option.price).toFixed(2) : '0.00';
+                    const price = MoneyInput.format(Number(option.price || 0));
                     html += `
                         <div class="bg-white border border-gray-200 rounded p-3">
                             <div class="flex items-center justify-between mb-2">
                                 <div>
-                                    <span class="font-medium text-gray-900">${option.name_ar}</span>
+                                    <span class="font-medium text-gray-900">${esc(option.name_ar)}</span>
                                     <div class="text-sm font-semibold text-green-600 mt-1">
                                         <i class="fas fa-money-bill-wave ml-1"></i>
-                                        ${price} ليرة سورية
+                                        ${price} ليرة سورية${option.price_unit === 'jaw' ? ' <span class="text-xs text-gray-500">(للفك الواحد)</span>' : ''}
                                     </div>
                                 </div>
                                 <div class="flex items-center space-x-2 space-x-reverse">
-                                    <button onclick="editTreatmentOption('${option.treatment_type_code}', '${option.option_code}')" class="text-blue-600 hover:text-blue-800 text-sm">
+                                    <button onclick="editTreatmentOption('${esc(option.treatment_type_code)}', '${esc(option.option_code)}')" class="text-blue-600 hover:text-blue-800 text-sm">
                                         <i class="fas fa-edit"></i>
                                     </button>
-                                    <button onclick="deleteTreatmentOption('${option.treatment_type_code}', '${option.option_code}')" class="text-red-600 hover:text-red-800 text-sm">
+                                    <button onclick="deleteTreatmentOption('${esc(option.treatment_type_code)}', '${esc(option.option_code)}')" class="text-red-600 hover:text-red-800 text-sm">
                                         <i class="fas fa-trash"></i>
                                     </button>
                                 </div>
                             </div>
-                            <p class="text-sm text-gray-600">${option.description_ar || 'لا يوجد وصف'}</p>
+                            <p class="text-sm text-gray-600">${esc(option.description_ar || 'لا يوجد وصف')}</p>
                             <div class="flex items-center justify-between text-xs text-gray-500 mt-2">
                                 <span>الترتيب: ${option.display_order || 0}</span>
                                 <span class="px-2 py-1 rounded-full ${option.is_active == 1 ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
@@ -580,7 +577,7 @@ $currentPage = 'settings';
                     <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
                         <h4 class="font-semibold text-gray-800 mb-4 flex items-center">
                             <i class="fas fa-folder text-purple-600 ml-2"></i>
-                            ${optionData.option_name}
+                            ${esc(optionData.option_name)}
                         </h4>
                         <div class="space-y-3">
                 `;
@@ -593,7 +590,7 @@ $currentPage = 'settings';
                                     <span class="bg-blue-100 text-blue-800 text-xs font-medium px-2 py-1 rounded-full ml-2">
                                         ${stage.stage_order}
                                     </span>
-                                    <span class="font-medium text-gray-900">${stage.title_ar}</span>
+                                    <span class="font-medium text-gray-900">${esc(stage.title_ar)}</span>
                                 </div>
                                 <div class="flex items-center space-x-2 space-x-reverse">
                                     <button onclick="editTreatmentStage(${stage.treatment_option_id}, ${stage.stage_order})" class="text-blue-600 hover:text-blue-800 text-sm">
@@ -602,14 +599,11 @@ $currentPage = 'settings';
                                     <button onclick="deleteTreatmentStage(${stage.treatment_option_id}, ${stage.stage_order})" class="text-red-600 hover:text-red-800 text-sm">
                                         <i class="fas fa-trash"></i>
                                     </button>
-                                    <div class="drag-handle text-gray-400 hover:text-gray-600 cursor-move">
-                                        <i class="fas fa-grip-vertical"></i>
-                                    </div>
                                 </div>
                             </div>
-                            <p class="text-sm text-gray-600 mb-2">${stage.description_ar || 'لا يوجد وصف'}</p>
+                            <p class="text-sm text-gray-600 mb-2">${esc(stage.description_ar || 'لا يوجد وصف')}</p>
                             <div class="flex items-center justify-between text-xs text-gray-500">
-                                <span>المدة: ${stage.duration_ar || 'غير محددة'}</span>
+                                <span>المدة: ${esc(stage.duration_ar || 'غير محددة')}</span>
                                 <span class="px-2 py-1 rounded-full ${stage.is_active == 1 ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
                                     ${stage.is_active == 1 ? 'نشط' : 'غير نشط'}
                                 </span>
@@ -672,9 +666,11 @@ $currentPage = 'settings';
                 try {
                     const response = await fetch(`treatment_types_management.php?action=get_one&code=${encodeURIComponent(code)}`);
                     const result = await response.json();
-                    if (result.success) {
-                        data = result.data;
+                    if (!result.success) {
+                        showMessage(result.message, 'error');
+                        return;
                     }
+                    data = result.data;
                 } catch (error) {
                     console.error('Error fetching treatment type:', error);
                     return;
@@ -689,7 +685,7 @@ $currentPage = 'settings';
                 if (result.success) {
                     result.data.forEach(icon => {
                         const selected = (data && data.icon_class === icon.class) ? 'selected' : '';
-                        iconOptions += `<option value="${icon.class}" data-color="${icon.color}" ${selected}>${icon.name}</option>`;
+                        iconOptions += `<option value="${esc(icon.class)}" data-color="${esc(icon.color)}" ${selected}>${esc(icon.name)}</option>`;
                     });
                 }
             } catch (error) {
@@ -710,19 +706,19 @@ $currentPage = 'settings';
                         
                         <form id="treatmentTypeForm" class="p-6">
                             <input type="hidden" name="action" value="${mode}">
-                            ${mode === 'edit' ? `<input type="hidden" name="original_code" value="${code}">` : ''}
+                            ${mode === 'edit' ? `<input type="hidden" name="original_code" value="${esc(code)}">` : ''}
                             
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                                 <div>
                                     <label class="block text-gray-700 font-semibold mb-2">كود نوع العلاج *</label>
-                                    <input type="text" name="code" value="${data ? data.code : ''}" required
+                                    <input type="text" name="code" value="${esc(data?.code)}" required
                                            class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                                            placeholder="مثال: cleaning">
                                 </div>
                                 
                                 <div>
                                     <label class="block text-gray-700 font-semibold mb-2">اسم نوع العلاج *</label>
-                                    <input type="text" name="name_ar" value="${data ? data.name_ar : ''}" required
+                                    <input type="text" name="name_ar" value="${esc(data?.name_ar)}" required
                                            class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                                            placeholder="مثال: تنظيف الأسنان">
                                 </div>
@@ -732,7 +728,7 @@ $currentPage = 'settings';
                                 <label class="block text-gray-700 font-semibold mb-2">الوصف</label>
                                 <textarea name="description_ar" rows="3"
                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                                          placeholder="وصف مختصر لنوع العلاج...">${data ? data.description_ar : ''}</textarea>
+                                          placeholder="وصف مختصر لنوع العلاج...">${esc(data?.description_ar)}</textarea>
                             </div>
                             
                             <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
@@ -765,7 +761,7 @@ $currentPage = 'settings';
                             
                             <div class="mb-6">
                                 <label class="flex items-center">
-                                    <input type="checkbox" name="is_active" ${data && data.is_active == 1 ? 'checked' : 'checked'} 
+                                    <input type="checkbox" name="is_active" ${!data || data.is_active == 1 ? 'checked' : ''} 
                                            class="rounded border-gray-300 text-blue-600 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200">
                                     <span class="mr-2 text-gray-700">نشط</span>
                                 </label>
@@ -863,9 +859,11 @@ $currentPage = 'settings';
                 try {
                     const response = await fetch(`treatment_options_management.php?action=get_one&treatment_type_code=${encodeURIComponent(treatmentTypeCode)}&option_code=${encodeURIComponent(optionCode)}`);
                     const result = await response.json();
-                    if (result.success) {
-                        data = result.data;
+                    if (!result.success) {
+                        showMessage(result.message, 'error');
+                        return;
                     }
+                    data = result.data;
                 } catch (error) {
                     console.error('Error fetching treatment option:', error);
                     return;
@@ -880,7 +878,7 @@ $currentPage = 'settings';
                 if (result.success) {
                     result.data.forEach(type => {
                         const selected = (data && data.treatment_type_code === type.code) ? 'selected' : '';
-                        treatmentTypeOptions += `<option value="${type.code}" ${selected}>${type.name_ar}</option>`;
+                        treatmentTypeOptions += `<option value="${esc(type.code)}" ${selected}>${esc(type.name_ar)}</option>`;
                     });
                 }
             } catch (error) {
@@ -902,8 +900,8 @@ $currentPage = 'settings';
                         <form id="treatmentOptionForm" class="p-6">
                             <input type="hidden" name="action" value="${mode}">
                             ${mode === 'edit' ? `
-                                <input type="hidden" name="original_treatment_type_code" value="${treatmentTypeCode}">
-                                <input type="hidden" name="original_option_code" value="${optionCode}">
+                                <input type="hidden" name="original_treatment_type_code" value="${esc(treatmentTypeCode)}">
+                                <input type="hidden" name="original_option_code" value="${esc(optionCode)}">
                             ` : ''}
                             
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
@@ -918,7 +916,7 @@ $currentPage = 'settings';
                                 
                                 <div>
                                     <label class="block text-gray-700 font-semibold mb-2">كود الخيار *</label>
-                                    <input type="text" name="option_code" value="${data ? data.option_code : ''}" required
+                                    <input type="text" name="option_code" value="${esc(data?.option_code)}" required
                                            class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                                            placeholder="مثال: basic_cleaning">
                                 </div>
@@ -926,7 +924,7 @@ $currentPage = 'settings';
                             
                             <div class="mb-4">
                                 <label class="block text-gray-700 font-semibold mb-2">اسم الخيار *</label>
-                                <input type="text" name="name_ar" value="${data ? data.name_ar : ''}" required
+                                <input type="text" name="name_ar" value="${esc(data?.name_ar)}" required
                                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                                        placeholder="مثال: تنظيف أساسي">
                             </div>
@@ -935,14 +933,23 @@ $currentPage = 'settings';
                                 <label class="block text-gray-700 font-semibold mb-2">الوصف</label>
                                 <textarea name="description_ar" rows="3"
                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                                          placeholder="وصف مفصل للخيار...">${data ? data.description_ar : ''}</textarea>
+                                          placeholder="وصف مفصل للخيار...">${esc(data?.description_ar)}</textarea>
                             </div>
 
-                            <div class="mb-4">
-                                <label class="block text-gray-700 font-semibold mb-2">السعر (ليرة سورية)</label>
-                                <input type="number" name="price" value="${data ? data.price : ''}" step="0.01" min="0"
-                                       class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                                       placeholder="0.00">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                <div>
+                                    <label class="block text-gray-700 font-semibold mb-2">السعر (ليرة سورية)</label>
+                                    <input type="text" inputmode="decimal" name="price" value="${esc(data?.price)}" data-money dir="ltr" style="text-align: right;" autocomplete="off"
+                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                                           placeholder="0.00">
+                                </div>
+                                <div>
+                                    <label class="block text-gray-700 font-semibold mb-2">يُحسب السعر</label>
+                                    <select name="price_unit" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                                        <option value="tooth">للسن الواحد (× عدد الأسنان)</option>
+                                        <option value="jaw" ${data?.price_unit === 'jaw' ? 'selected' : ''}>للفك الواحد (× عدد الفكوك)</option>
+                                    </select>
+                                </div>
                             </div>
                             
                             <div class="grid grid-cols-2 gap-4 mb-4">
@@ -954,7 +961,7 @@ $currentPage = 'settings';
                                 
                                 <div>
                                     <label class="flex items-center mt-8">
-                                        <input type="checkbox" name="is_active" ${data && data.is_active == 1 ? 'checked' : 'checked'} 
+                                        <input type="checkbox" name="is_active" ${!data || data.is_active == 1 ? 'checked' : ''} 
                                                class="rounded border-gray-300 text-blue-600 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200">
                                         <span class="mr-2 text-gray-700">نشط</span>
                                     </label>
@@ -977,6 +984,7 @@ $currentPage = 'settings';
             
             document.getElementById('modalContainer').innerHTML = modalHtml;
             document.getElementById('treatmentOptionModal').style.display = 'block';
+            MoneyInput.attach(document.querySelector('#treatmentOptionForm [name="price"]'));
             
             // Attach form submit event
             document.getElementById('treatmentOptionForm').addEventListener('submit', handleTreatmentOptionSubmit);
@@ -1053,9 +1061,11 @@ $currentPage = 'settings';
                 try {
                     const response = await fetch(`treatment_stages_management.php?action=get_one&treatment_option_id=${treatmentOptionId}&stage_order=${stageOrder}`);
                     const result = await response.json();
-                    if (result.success) {
-                        data = result.data;
+                    if (!result.success) {
+                        showMessage(result.message, 'error');
+                        return;
                     }
+                    data = result.data;
                 } catch (error) {
                     console.error('Error fetching treatment stage:', error);
                     return;
@@ -1070,7 +1080,7 @@ $currentPage = 'settings';
                 if (result.success) {
                     result.data.forEach(option => {
                         const selected = (data && data.treatment_option_id === option.id) ? 'selected' : '';
-                        treatmentOptionsHtml += `<option value="${option.id}" ${selected}>${option.full_name || option.name_ar}</option>`;
+                        treatmentOptionsHtml += `<option value="${option.id}" ${selected}>${esc(option.full_name || option.name_ar)}</option>`;
                     });
                 }
             } catch (error) {
@@ -1108,7 +1118,7 @@ $currentPage = 'settings';
                                 
                                 <div>
                                     <label class="block text-gray-700 font-semibold mb-2">ترتيب المرحلة</label>
-                                    <input type="number" name="stage_order" value="${data ? data.stage_order : ''}" min="1"
+                                    <input type="number" name="stage_order" value="${esc(data?.stage_order)}" min="1"
                                            class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                                            placeholder="اتركه فارغاً للإضافة في النهاية">
                                 </div>
@@ -1116,7 +1126,7 @@ $currentPage = 'settings';
                             
                             <div class="mb-4">
                                 <label class="block text-gray-700 font-semibold mb-2">عنوان المرحلة *</label>
-                                <input type="text" name="title_ar" value="${data ? data.title_ar : ''}" required
+                                <input type="text" name="title_ar" value="${esc(data?.title_ar)}" required
                                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                                        placeholder="مثال: الفحص الأولي">
                             </div>
@@ -1125,20 +1135,20 @@ $currentPage = 'settings';
                                 <label class="block text-gray-700 font-semibold mb-2">وصف المرحلة</label>
                                 <textarea name="description_ar" rows="3"
                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                                          placeholder="وصف مفصل للمرحلة والإجراءات المطلوبة...">${data ? data.description_ar : ''}</textarea>
+                                          placeholder="وصف مفصل للمرحلة والإجراءات المطلوبة...">${esc(data?.description_ar)}</textarea>
                             </div>
                             
                             <div class="grid grid-cols-2 gap-4 mb-4">
                                 <div>
                                     <label class="block text-gray-700 font-semibold mb-2">المدة المتوقعة</label>
-                                    <input type="text" name="duration_ar" value="${data ? data.duration_ar : ''}"
+                                    <input type="text" name="duration_ar" value="${esc(data?.duration_ar)}"
                                            class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                                            placeholder="مثال: 30 دقيقة">
                                 </div>
                                 
                                 <div>
                                     <label class="flex items-center mt-8">
-                                        <input type="checkbox" name="is_active" ${data && data.is_active == 1 ? 'checked' : 'checked'} 
+                                        <input type="checkbox" name="is_active" ${!data || data.is_active == 1 ? 'checked' : ''} 
                                                class="rounded border-gray-300 text-blue-600 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200">
                                         <span class="mr-2 text-gray-700">نشط</span>
                                     </label>
@@ -1193,13 +1203,29 @@ $currentPage = 'settings';
         }
         
         // Utility functions
+        const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+        // طلب إلى ملفات الإدارة: يعيد النتيجة، أو يرمي خطأ برسالة مناسبة للعرض
+        async function api(url, fields) {
+            const response = await fetch(url, fields ? { method: 'POST', body: new URLSearchParams(fields) } : undefined);
+            let result;
+            try {
+                result = await response.json();
+            } catch (error) {
+                throw new Error(response.redirected ? 'انتهت الجلسة، سجّل الدخول من جديد' : 'تعذّر تنفيذ العملية، أعد المحاولة');
+            }
+            if (!result.success) throw new Error(result.message || 'تعذّر تنفيذ العملية');
+            return result;
+        }
+
         function closeModal(modalId) {
             document.getElementById(modalId).style.display = 'none';
         }
         
         function showMessage(message, type = 'info') {
             const messageDiv = document.createElement('div');
-            messageDiv.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
+            messageDiv.style.zIndex = 1100; // فوق النوافذ (1000) حتى تظهر أخطاء الحفظ
+            messageDiv.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg ${
                 type === 'success' ? 'bg-green-100 border border-green-400 text-green-700' :
                 type === 'error' ? 'bg-red-100 border border-red-400 text-red-700' :
                 'bg-blue-100 border border-blue-400 text-blue-700'
@@ -1207,7 +1233,7 @@ $currentPage = 'settings';
             messageDiv.innerHTML = `
                 <div class="flex items-center">
                     <i class="fas ${type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-exclamation-triangle' : 'fa-info-circle'} ml-2"></i>
-                    ${message}
+                    ${esc(message)}
                 </div>
             `;
             
@@ -1218,264 +1244,192 @@ $currentPage = 'settings';
             }, 5000);
         }
         
-        // Price Settings Functions
-        async function loadPriceSettings() {
+        // ---------- الأسعار: تُعدَّل في القائمة مباشرة، ولا يُحفظ شيء قبل زر "تأكيد التعديل" ----------
+        const formatPrice = value => `${Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} ل.س`;
+        // من 0 إلى أكبر قيمة يقبلها العمود treatment_options.price
+        const isValidPrice = value => value >= 0 && value <= 99999999.99; // والخانة الفارغة NaN
+
+        const priceInputs = () => [...document.querySelectorAll('#priceSettingsList .price-input')];
+        const changedPrices = () => priceInputs().filter(input => MoneyInput.value(input) !== Number(input.dataset.saved));
+
+        async function loadPriceSettings(force = false) {
+            // العودة إلى التبويب لا تمسح تعديلات لم تُؤكَّد بعد
+            if (!force && changedPrices().length) return;
             try {
-                // Check if price column exists first
-                const response = await fetch('treatment_options_management.php?action=get_all');
-                const data = await response.json();
-
-                if (data.success && !data.has_price_column) {
-                    // Show warning message
-                    const warningHtml = `
-                        <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-6 mb-6">
-                            <div class="flex items-center">
-                                <div class="bg-yellow-500 p-3 rounded-full text-white ml-3">
-                                    <i class="fas fa-exclamation-triangle"></i>
-                                </div>
-                                <div class="flex-1">
-                                    <h4 class="text-lg font-semibold text-yellow-800 mb-2">عمود السعر غير موجود</h4>
-                                    <p class="text-yellow-700 mb-4">يجب إضافة عمود السعر إلى قاعدة البيانات أولاً لتتمكن من استخدام ميزات الأسعار.</p>
-                                    <a href="add_price_to_treatment_options.php" target="_blank" class="bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded-lg transition">
-                                        <i class="fas fa-database ml-1"></i>
-                                        إضافة عمود السعر الآن
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                    `;
-
-                    // Add warning to the top of price settings
-                    const priceContainer = document.querySelector('#price_settings_content .settings-card');
-                    if (priceContainer) {
-                        priceContainer.insertAdjacentHTML('afterbegin', warningHtml);
-                    }
-                }
-
-                await loadPriceStatistics();
-                await loadTreatmentTypesForPricing();
-                await loadPriceSettingsList();
-                await loadPriceAnalysis();
+                const [options, types] = await Promise.all([
+                    api('treatment_options_management.php?action=get_all'),
+                    api('treatment_types_management.php?action=get_all')
+                ]);
+                const select = document.getElementById('quickPriceTypeSelect');
+                const selectedType = select.value;
+                select.innerHTML = '<option value="">اختر نوع العلاج...</option>'
+                    + types.data.map(type => `<option value="${esc(type.code)}">${esc(type.name_ar)}</option>`).join('');
+                select.value = selectedType;
+                renderPriceList(options.data);
+                renderPriceSummary(options.data);
             } catch (error) {
-                console.error('Error loading price settings:', error);
-                showMessage('حدث خطأ أثناء تحميل إعدادات الأسعار', 'error');
+                showMessage(error.message, 'error');
             }
         }
 
-        async function loadPriceStatistics() {
-            try {
-                const response = await fetch('treatment_options_management.php?action=get_all');
-                const data = await response.json();
-
-                if (data.success) {
-                    const options = data.data || [];
-                    const totalOptions = options.length;
-                    const optionsWithPrice = options.filter(opt => opt.price && parseFloat(opt.price) > 0).length;
-                    const optionsWithoutPrice = totalOptions - optionsWithPrice;
-
-                    document.getElementById('totalOptions').textContent = totalOptions;
-                    document.getElementById('optionsWithPrice').textContent = optionsWithPrice;
-                    document.getElementById('optionsWithoutPrice').textContent = optionsWithoutPrice;
-                }
-            } catch (error) {
-                console.error('Error loading price statistics:', error);
-            }
-        }
-
-        async function loadTreatmentTypesForPricing() {
-            try {
-                const response = await fetch('treatment_types_management.php?action=get_all');
-                const data = await response.json();
-
-                if (data.success) {
-                    const select = document.getElementById('quickPriceTypeSelect');
-                    select.innerHTML = '<option value="">اختر نوع العلاج...</option>';
-
-                    data.data.forEach(type => {
-                        select.innerHTML += `<option value="${type.code}">${type.name_ar}</option>`;
-                    });
-                }
-            } catch (error) {
-                console.error('Error loading treatment types for pricing:', error);
-            }
-        }
-
-        async function loadPriceSettingsList() {
-            try {
-                const response = await fetch('treatment_options_management.php?action=get_all');
-                const data = await response.json();
-
-                if (data.success) {
-                    displayPriceSettingsList(data.data);
-                }
-            } catch (error) {
-                console.error('Error loading price settings list:', error);
-            }
-        }
-
-        function displayPriceSettingsList(options) {
-            const container = document.getElementById('priceSettingsList');
-
-            if (!options || options.length === 0) {
-                container.innerHTML = '<p class="text-gray-500 text-center py-8">لا توجد خيارات علاج</p>';
-                return;
-            }
-
-            // Group options by treatment type
-            const grouped = {};
+        function renderPriceList(options) {
+            const groups = {};
             options.forEach(option => {
-                if (!grouped[option.treatment_type_code]) {
-                    grouped[option.treatment_type_code] = [];
-                }
-                grouped[option.treatment_type_code].push(option);
+                groups[option.treatment_type_code] = groups[option.treatment_type_code] || { name: option.treatment_type_name, options: [] };
+                groups[option.treatment_type_code].options.push(option);
             });
 
-            let html = '<div class="space-y-6">';
-
-            Object.keys(grouped).forEach(typeCode => {
-                html += `
-                    <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                        <h5 class="font-semibold text-gray-800 mb-4 flex items-center justify-between">
-                            <span>
-                                <i class="fas fa-folder text-blue-600 ml-2"></i>
-                                ${typeCode}
-                            </span>
-                            <button onclick="setTypePrice('${typeCode}')" class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-sm">
-                                تحديد سعر موحد
-                            </button>
-                        </h5>
-                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                `;
-
-                grouped[typeCode].forEach(option => {
-                    const price = option.price ? parseFloat(option.price).toFixed(2) : '0.00';
-                    const priceClass = parseFloat(price) > 0 ? 'text-green-600' : 'text-red-600';
-
-                    html += `
-                        <div class="bg-white border border-gray-200 rounded p-3">
-                            <div class="flex items-center justify-between mb-2">
-                                <span class="font-medium text-gray-900 text-sm">${option.name_ar}</span>
-                                <button onclick="editOptionPrice('${option.treatment_type_code}', '${option.option_code}')" class="text-blue-600 hover:text-blue-800 text-sm">
-                                    <i class="fas fa-edit"></i>
-                                </button>
-                            </div>
-                            <div class="flex items-center justify-between">
-                                <span class="text-xs text-gray-500">السعر:</span>
-                                <span class="font-semibold ${priceClass}">${price} ليرة</span>
-                            </div>
-                        </div>
-                    `;
-                });
-
-                html += `
-                        </div>
+            document.getElementById('priceSettingsList').innerHTML = Object.keys(groups).map(code => `
+                <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
+                    <h5 class="font-semibold text-gray-800 mb-4 flex flex-wrap gap-2 items-center justify-between">
+                        <span><i class="fas fa-folder text-blue-600 ml-2"></i>${esc(groups[code].name || code)}</span>
+                        <button type="button" onclick="setTypePrice('${esc(code)}')" class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-sm">
+                            تحديد سعر موحد
+                        </button>
+                    </h5>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                        ${groups[code].options.map(option => `
+                            <label class="price-item block bg-white border border-gray-200 rounded p-3">
+                                <span class="block font-medium text-gray-900 text-sm mb-2">${esc(option.name_ar)}${option.is_active == 1 ? '' : ' <span class="text-xs text-red-600">(غير نشط)</span>'}</span>
+                                <span class="flex items-center">
+                                    <input type="text" class="price-input w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" inputmode="decimal" data-money dir="ltr" style="text-align: right;" autocomplete="off"
+                                           value="${Number(option.price || 0)}" data-id="${option.id}" data-saved="${Number(option.price || 0)}">
+                                    <span class="text-sm text-gray-500 mr-2 whitespace-nowrap">ل.س${option.price_unit === 'jaw' ? ' / فك' : ''}</span>
+                                </span>
+                                <small class="price-note block text-xs mt-1 text-gray-500"></small>
+                            </label>`).join('')}
                     </div>
-                `;
-            });
-
-            html += '</div>';
-            container.innerHTML = html;
+                </div>`).join('') || '<p class="text-gray-500 text-center py-8">لا توجد خيارات علاج</p>';
+            priceInputs().forEach(input => MoneyInput.attach(input));
+            updatePriceBar();
         }
 
-        async function loadPriceAnalysis() {
+        function updatePriceBar() {
+            const changed = changedPrices();
+            const invalid = changed.filter(input => !isValidPrice(MoneyInput.value(input)));
+            priceInputs().forEach(input => {
+                const isChanged = changed.includes(input), isInvalid = invalid.includes(input), price = MoneyInput.value(input);
+                input.closest('.price-item').classList.toggle('is-changed', isChanged && !isInvalid);
+                input.closest('.price-item').classList.toggle('is-invalid', isInvalid);
+                input.closest('.price-item').querySelector('.price-note').textContent = isInvalid ? 'سعر غير صحيح'
+                    : isChanged ? `من ${formatPrice(input.dataset.saved)} إلى ${formatPrice(price)}`
+                    : price > 0 ? formatPrice(price) : 'بدون سعر';
+            });
+            document.getElementById('priceBarText').textContent = invalid.length ? 'صحّح الأسعار المحددة بالأحمر أولاً'
+                : changed.length ? `أسعار معدّلة لم تُحفظ بعد: ${changed.length}`
+                : 'عدّل الأسعار أعلاه ثم اضغط «تأكيد التعديل»';
+            document.getElementById('priceSave').disabled = !changed.length || invalid.length > 0;
+            document.getElementById('priceUndo').hidden = !changed.length;
+        }
+
+        function undoPrices() {
+            priceInputs().forEach(input => input.value = MoneyInput.format(input.dataset.saved));
+            updatePriceBar();
+        }
+
+        async function savePrices(event) {
+            event.preventDefault();
+            const saveButton = document.getElementById('priceSave');
+            if (saveButton.disabled) return;
+            saveButton.disabled = true; // لا يُرسل التعديل مرتين
             try {
-                const response = await fetch('treatment_options_management.php?action=get_all');
-                const data = await response.json();
-
-                if (data.success) {
-                    const options = data.data || [];
-                    const analysis = analyzePrices(options);
-                    displayPriceAnalysis(analysis);
-                }
+                const prices = Object.fromEntries(changedPrices().map(input => [input.dataset.id, MoneyInput.value(input)]));
+                const result = await api('treatment_options_management.php', { action: 'update_prices', prices: JSON.stringify(prices) });
+                showMessage(result.message, 'success');
+                await loadPriceSettings(true);
             } catch (error) {
-                console.error('Error loading price analysis:', error);
+                showMessage(error.message, 'error');
+                updatePriceBar();
             }
         }
 
-        function analyzePrices(options) {
-            const prices = options.filter(opt => opt.price && parseFloat(opt.price) > 0).map(opt => parseFloat(opt.price));
+        function renderPriceSummary(options) {
+            const prices = options.map(option => Number(option.price || 0)).filter(price => price > 0);
+            document.getElementById('totalOptions').textContent = options.length;
+            document.getElementById('optionsWithPrice').textContent = prices.length;
+            document.getElementById('optionsWithoutPrice').textContent = options.length - prices.length;
 
-            if (prices.length === 0) {
-                return { min: 0, max: 0, avg: 0, total: 0, count: 0 };
-            }
-
-            const min = Math.min(...prices);
-            const max = Math.max(...prices);
             const total = prices.reduce((sum, price) => sum + price, 0);
-            const avg = total / prices.length;
-
-            return { min, max, avg, total, count: prices.length };
+            document.getElementById('priceAnalysis').innerHTML = [
+                ['أقل سعر', prices.length ? Math.min(...prices) : 0, 'text-green-600'],
+                ['أعلى سعر', prices.length ? Math.max(...prices) : 0, 'text-blue-600'],
+                ['متوسط السعر', prices.length ? total / prices.length : 0, 'text-purple-600'],
+                ['إجمالي القيمة', total, 'text-orange-600']
+            ].map(([label, value, color]) => `
+                <div class="flex justify-between items-center py-2 border-b text-sm">
+                    <span class="text-gray-600">${label}:</span>
+                    <span class="font-semibold ${color}">${formatPrice(value)}</span>
+                </div>`).join('');
         }
 
-        function displayPriceAnalysis(analysis) {
-            const container = document.getElementById('priceAnalysis');
+        // زر "تحديد سعر موحد" بجانب كل نوع: ينقل إلى نموذج السعر الموحد وفيه زر التطبيق
+        function setTypePrice(typeCode) {
+            document.getElementById('quickPriceTypeSelect').value = typeCode;
+            const input = document.getElementById('quickPriceValue');
+            input.scrollIntoView({ block: 'center' });
+            input.focus();
+        }
 
-            container.innerHTML = `
-                <div class="text-sm">
-                    <div class="flex justify-between items-center py-2 border-b">
-                        <span class="text-gray-600">أقل سعر:</span>
-                        <span class="font-semibold text-green-600">${analysis.min.toFixed(2)} ليرة</span>
-                    </div>
-                    <div class="flex justify-between items-center py-2 border-b">
-                        <span class="text-gray-600">أعلى سعر:</span>
-                        <span class="font-semibold text-blue-600">${analysis.max.toFixed(2)} ليرة</span>
-                    </div>
-                    <div class="flex justify-between items-center py-2 border-b">
-                        <span class="text-gray-600">متوسط السعر:</span>
-                        <span class="font-semibold text-purple-600">${analysis.avg.toFixed(2)} ليرة</span>
-                    </div>
-                    <div class="flex justify-between items-center py-2">
-                        <span class="text-gray-600">إجمالي القيمة:</span>
-                        <span class="font-semibold text-orange-600">${analysis.total.toFixed(2)} ليرة</span>
-                    </div>
-                </div>
-            `;
+        // عملية تغيّر عدة أسعار دفعة واحدة، بعد التأكيد
+        async function changePrices(question, fields) {
+            if (changedPrices().length) {
+                showMessage('لديك أسعار معدّلة لم تُحفظ. أكّد التعديل أو تراجع عنه أولاً.', 'error');
+                return false;
+            }
+            if (!confirm(question)) return false;
+            try {
+                const result = await api('treatment_options_management.php', fields);
+                showMessage(result.message, 'success');
+                await loadPriceSettings(true);
+                return true;
+            } catch (error) {
+                showMessage(error.message, 'error');
+                return false;
+            }
         }
 
         async function applyQuickPrice() {
-            const typeCode = document.getElementById('quickPriceTypeSelect').value;
-            const price = document.getElementById('quickPriceValue').value;
-
-            if (!typeCode || !price || parseFloat(price) < 0) {
+            const select = document.getElementById('quickPriceTypeSelect');
+            const input = document.getElementById('quickPriceValue');
+            const price = MoneyInput.value(input);
+            if (!select.value || !isValidPrice(price)) {
                 showMessage('يرجى اختيار نوع العلاج وإدخال سعر صحيح', 'error');
                 return;
             }
+            const done = await changePrices(`تطبيق السعر ${formatPrice(price)} على جميع خيارات «${select.selectedOptions[0].textContent}»؟`,
+                { action: 'bulk_update_price', treatment_type_code: select.value, price });
+            if (done) input.value = '';
+        }
 
-            if (!confirm(`هل أنت متأكد من تطبيق السعر ${price} ليرة سورية على جميع خيارات نوع العلاج ${typeCode}؟`)) {
+        async function applyBulkChange(question, fields) {
+            if (await changePrices(question, fields)) closeModal('bulkUpdateModal');
+        }
+
+        function applyPercentage(changeType, inputId) {
+            const percentage = parseFloat(document.getElementById(inputId).value);
+            if (!(percentage > 0) || (changeType === 'decrease' && percentage >= 100)) {
+                showMessage(changeType === 'increase' ? 'يرجى إدخال نسبة زيادة صحيحة' : 'يرجى إدخال نسبة خصم صحيحة (1-99)', 'error');
                 return;
             }
+            applyBulkChange(changeType === 'increase' ? `زيادة جميع الأسعار بنسبة ${percentage}%؟` : `خصم ${percentage}% من جميع الأسعار؟`,
+                { action: 'apply_percentage_change', change_type: changeType, percentage });
+        }
 
-            try {
-                const formData = new FormData();
-                formData.append('action', 'bulk_update_price');
-                formData.append('treatment_type_code', typeCode);
-                formData.append('price', price);
-
-                const response = await fetch('treatment_options_management.php', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                const result = await response.json();
-
-                if (result.success) {
-                    showMessage(result.message, 'success');
-                    loadPriceSettings();
-                    document.getElementById('quickPriceValue').value = '';
-                } else {
-                    showMessage(result.message, 'error');
-                }
-            } catch (error) {
-                showMessage('حدث خطأ أثناء تحديث الأسعار', 'error');
-                console.error('Error:', error);
+        function applyMinimumPrice() {
+            const price = MoneyInput.value(document.getElementById('minimumPrice'));
+            if (!isValidPrice(price)) {
+                showMessage('يرجى إدخال حد أدنى صحيح للسعر', 'error');
+                return;
             }
+            applyBulkChange(`رفع كل سعر أقل من ${formatPrice(price)} إلى هذا المبلغ؟\n\nيشمل ذلك الخيارات التي بدون سعر.`,
+                { action: 'apply_minimum_price', minimum_price: price });
         }
 
-        async function bulkUpdatePrices() {
-            await showBulkUpdateModal();
+        function roundPrices(roundTo) {
+            applyBulkChange(`تقريب جميع الأسعار لأقرب ${roundTo} ل.س؟`, { action: 'round_prices', round_to: roundTo });
         }
 
-        async function showBulkUpdateModal() {
+        function bulkUpdatePrices() {
             const modalHtml = `
                 <div class="modal" id="bulkUpdateModal">
                     <div class="modal-content">
@@ -1501,7 +1455,7 @@ $currentPage = 'settings';
                                                 <input type="number" id="percentageIncrease" step="0.1" min="0" class="w-full p-3 border border-gray-300 rounded-lg" placeholder="10.5">
                                             </div>
                                             <div class="flex items-end">
-                                                <button onclick="applyPercentageIncrease()" class="w-full bg-blue-500 hover:bg-blue-600 text-white py-3 rounded-lg">
+                                                <button onclick="applyPercentage('increase', 'percentageIncrease')" class="w-full bg-blue-500 hover:bg-blue-600 text-white py-3 rounded-lg">
                                                     تطبيق الزيادة
                                                 </button>
                                             </div>
@@ -1516,7 +1470,7 @@ $currentPage = 'settings';
                                                 <input type="number" id="percentageDecrease" step="0.1" min="0" max="100" class="w-full p-3 border border-gray-300 rounded-lg" placeholder="5.0">
                                             </div>
                                             <div class="flex items-end">
-                                                <button onclick="applyPercentageDecrease()" class="w-full bg-red-500 hover:bg-red-600 text-white py-3 rounded-lg">
+                                                <button onclick="applyPercentage('decrease', 'percentageDecrease')" class="w-full bg-red-500 hover:bg-red-600 text-white py-3 rounded-lg">
                                                     تطبيق الخصم
                                                 </button>
                                             </div>
@@ -1528,7 +1482,7 @@ $currentPage = 'settings';
                                         <div class="grid grid-cols-2 gap-4">
                                             <div>
                                                 <label class="block text-gray-700 font-medium mb-2">الحد الأدنى (ليرة سورية)</label>
-                                                <input type="number" id="minimumPrice" step="0.01" min="0" class="w-full p-3 border border-gray-300 rounded-lg" placeholder="100.00">
+                                                <input type="text" inputmode="decimal" id="minimumPrice" data-money dir="ltr" style="text-align: right;" autocomplete="off" class="w-full p-3 border border-gray-300 rounded-lg" placeholder="100.00">
                                             </div>
                                             <div class="flex items-end">
                                                 <button onclick="applyMinimumPrice()" class="w-full bg-yellow-500 hover:bg-yellow-600 text-white py-3 rounded-lg">
@@ -1567,273 +1521,14 @@ $currentPage = 'settings';
 
             document.getElementById('modalContainer').innerHTML = modalHtml;
             document.getElementById('bulkUpdateModal').style.display = 'block';
+            MoneyInput.attach(document.getElementById('minimumPrice'));
         }
 
-        async function setTypePrice(typeCode) {
-            const price = prompt(`أدخل السعر الموحد لجميع خيارات نوع العلاج "${typeCode}" (ليرة سورية):`);
-
-            if (price === null || price === '') return;
-
-            const priceValue = parseFloat(price);
-            if (isNaN(priceValue) || priceValue < 0) {
-                showMessage('يرجى إدخال سعر صحيح', 'error');
-                return;
-            }
-
-            if (!confirm(`هل أنت متأكد من تطبيق السعر ${priceValue} ليرة سورية على جميع خيارات نوع العلاج ${typeCode}؟`)) {
-                return;
-            }
-
-            try {
-                const formData = new FormData();
-                formData.append('action', 'bulk_update_price');
-                formData.append('treatment_type_code', typeCode);
-                formData.append('price', priceValue);
-
-                const response = await fetch('treatment_options_management.php', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                const result = await response.json();
-
-                if (result.success) {
-                    showMessage(result.message, 'success');
-                    loadPriceSettings();
-                } else {
-                    showMessage(result.message, 'error');
-                }
-            } catch (error) {
-                showMessage('حدث خطأ أثناء تحديث الأسعار', 'error');
-                console.error('Error:', error);
-            }
-        }
-
-        async function editOptionPrice(treatmentTypeCode, optionCode) {
-            try {
-                // Get current price
-                const response = await fetch(`treatment_options_management.php?action=get_one&treatment_type_code=${encodeURIComponent(treatmentTypeCode)}&option_code=${encodeURIComponent(optionCode)}`);
-
-                if (!response.ok) {
-                    throw new Error(`HTTP error! status: ${response.status}`);
-                }
-
-                const result = await response.json();
-
-                if (!result.success) {
-                    showMessage(`فشل في جلب بيانات الخيار: ${result.message}`, 'error');
-                    console.error('Failed to fetch option data:', result);
-                    return;
-                }
-
-                // Check if price column exists
-                if (!result.has_price_column) {
-                    const confirmAdd = confirm('عمود السعر غير موجود في قاعدة البيانات. هل تريد إضافته الآن؟');
-                    if (confirmAdd) {
-                        window.open('add_price_to_treatment_options.php', '_blank');
-                    }
-                    return;
-                }
-
-                const currentPrice = result.data.price || '0.00';
-                const optionName = result.data.name_ar || 'خيار غير محدد';
-                const newPrice = prompt(`أدخل السعر الجديد لخيار "${optionName}":\n\nالسعر الحالي: ${currentPrice} ليرة سورية`, currentPrice);
-
-                if (newPrice === null || newPrice === '') return;
-
-                const priceValue = parseFloat(newPrice);
-                if (isNaN(priceValue) || priceValue < 0) {
-                    showMessage('يرجى إدخال سعر صحيح', 'error');
-                    return;
-                }
-
-                // Update the price
-                const formData = new FormData();
-                formData.append('action', 'edit');
-                formData.append('original_treatment_type_code', treatmentTypeCode);
-                formData.append('original_option_code', optionCode);
-                formData.append('treatment_type_code', treatmentTypeCode);
-                formData.append('option_code', optionCode);
-                formData.append('name_ar', result.data.name_ar || '');
-                formData.append('description_ar', result.data.description_ar || '');
-                formData.append('price', priceValue);
-                formData.append('display_order', result.data.display_order || 0);
-                if (result.data.is_active == 1) {
-                    formData.append('is_active', '1');
-                }
-
-                const updateResponse = await fetch('treatment_options_management.php', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                if (!updateResponse.ok) {
-                    throw new Error(`HTTP error! status: ${updateResponse.status}`);
-                }
-
-                const updateResult = await updateResponse.json();
-
-                if (updateResult.success) {
-                    showMessage('تم تحديث السعر بنجاح', 'success');
-                    loadPriceSettings();
-                } else {
-                    showMessage(`فشل في تحديث السعر: ${updateResult.message}`, 'error');
-                }
-            } catch (error) {
-                showMessage('حدث خطأ أثناء تحديث السعر', 'error');
-                console.error('Error in editOptionPrice:', error);
-
-                // Additional debugging info
-                console.log('Treatment Type Code:', treatmentTypeCode);
-                console.log('Option Code:', optionCode);
-            }
-        }
-
-        async function applyPercentageIncrease() {
-            const percentage = parseFloat(document.getElementById('percentageIncrease').value);
-
-            if (isNaN(percentage) || percentage <= 0) {
-                showMessage('يرجى إدخال نسبة زيادة صحيحة', 'error');
-                return;
-            }
-
-            if (!confirm(`هل أنت متأكد من زيادة جميع الأسعار بنسبة ${percentage}%؟`)) {
-                return;
-            }
-
-            try {
-                const formData = new FormData();
-                formData.append('action', 'apply_percentage_change');
-                formData.append('change_type', 'increase');
-                formData.append('percentage', percentage);
-
-                const response = await fetch('treatment_options_management.php', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                const result = await response.json();
-
-                if (result.success) {
-                    showMessage(result.message, 'success');
-                    loadPriceSettings();
-                    document.getElementById('percentageIncrease').value = '';
-                    closeModal('bulkUpdateModal');
-                } else {
-                    showMessage(result.message, 'error');
-                }
-            } catch (error) {
-                showMessage('حدث خطأ أثناء تطبيق الزيادة', 'error');
-                console.error('Error:', error);
-            }
-        }
-
-        async function applyPercentageDecrease() {
-            const percentage = parseFloat(document.getElementById('percentageDecrease').value);
-
-            if (isNaN(percentage) || percentage <= 0 || percentage >= 100) {
-                showMessage('يرجى إدخال نسبة خصم صحيحة (1-99)', 'error');
-                return;
-            }
-
-            if (!confirm(`هل أنت متأكد من خصم ${percentage}% من جميع الأسعار؟`)) {
-                return;
-            }
-
-            try {
-                const formData = new FormData();
-                formData.append('action', 'apply_percentage_change');
-                formData.append('change_type', 'decrease');
-                formData.append('percentage', percentage);
-
-                const response = await fetch('treatment_options_management.php', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                const result = await response.json();
-
-                if (result.success) {
-                    showMessage(result.message, 'success');
-                    loadPriceSettings();
-                    document.getElementById('percentageDecrease').value = '';
-                    closeModal('bulkUpdateModal');
-                } else {
-                    showMessage(result.message, 'error');
-                }
-            } catch (error) {
-                showMessage('حدث خطأ أثناء تطبيق الخصم', 'error');
-                console.error('Error:', error);
-            }
-        }
-
-        async function applyMinimumPrice() {
-            const minimumPrice = parseFloat(document.getElementById('minimumPrice').value);
-
-            if (isNaN(minimumPrice) || minimumPrice < 0) {
-                showMessage('يرجى إدخال حد أدنى صحيح للسعر', 'error');
-                return;
-            }
-
-            if (!confirm(`هل أنت متأكد من تعيين الحد الأدنى ${minimumPrice} ليرة سورية لجميع الأسعار؟\n\nسيتم رفع الأسعار الأقل من هذا المبلغ فقط.`)) {
-                return;
-            }
-
-            try {
-                const formData = new FormData();
-                formData.append('action', 'apply_minimum_price');
-                formData.append('minimum_price', minimumPrice);
-
-                const response = await fetch('treatment_options_management.php', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                const result = await response.json();
-
-                if (result.success) {
-                    showMessage(result.message, 'success');
-                    loadPriceSettings();
-                    document.getElementById('minimumPrice').value = '';
-                    closeModal('bulkUpdateModal');
-                } else {
-                    showMessage(result.message, 'error');
-                }
-            } catch (error) {
-                showMessage('حدث خطأ أثناء تطبيق الحد الأدنى', 'error');
-                console.error('Error:', error);
-            }
-        }
-
-        async function roundPrices(roundTo) {
-            if (!confirm(`هل أنت متأكد من تقريب جميع الأسعار لأقرب ${roundTo} ليرة سورية؟`)) {
-                return;
-            }
-
-            try {
-                const formData = new FormData();
-                formData.append('action', 'round_prices');
-                formData.append('round_to', roundTo);
-
-                const response = await fetch('treatment_options_management.php', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                const result = await response.json();
-
-                if (result.success) {
-                    showMessage(result.message, 'success');
-                    loadPriceSettings();
-                    closeModal('bulkUpdateModal');
-                } else {
-                    showMessage(result.message, 'error');
-                }
-            } catch (error) {
-                showMessage('حدث خطأ أثناء تقريب الأسعار', 'error');
-                console.error('Error:', error);
-            }
-        }
+        document.getElementById('priceForm').addEventListener('submit', savePrices);
+        document.getElementById('priceSettingsList').addEventListener('input', updatePriceBar);
+        window.addEventListener('beforeunload', event => {
+            if (changedPrices().length) event.preventDefault();
+        });
 
         // Initialize page
         document.addEventListener('DOMContentLoaded', function() {

@@ -4,13 +4,12 @@ require_once '../config/database.php';
 require_once '../includes/functions.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
-checkLogin('doctor');
+checkLogin('admin');
 
 // الحصول على اتصال قاعدة البيانات
 $db = getDB();
 $pdo = $db->getConnection();
 
-$doctor_id = $_SESSION['user_id'];
 $response = ['success' => false, 'message' => '', 'data' => null];
 
 try {
@@ -57,6 +56,10 @@ try {
                 throw new Exception('كود نوع العلاج والاسم مطلوبان');
             }
             
+            if (!preg_match('/^\w+$/', $code)) {
+                throw new Exception('الكود يقبل الأحرف الإنجليزية والأرقام والشرطة السفلية فقط، مثل: root_canal');
+            }
+            
             // التحقق من عدم تكرار الكود
             $stmt = $pdo->prepare("SELECT COUNT(*) FROM treatment_types WHERE code = ?");
             $stmt->execute([$code]);
@@ -64,14 +67,14 @@ try {
                 throw new Exception('كود نوع العلاج موجود مسبقاً');
             }
             
-            // إضافة نوع العلاج الجديد
+            // إضافة نوع العلاج الجديد (name_en إلزامي في الجدول ولا يوجد في النموذج: يُحفظ الكود الإنكليزي)
             $stmt = $pdo->prepare("
-                INSERT INTO treatment_types (code, name_ar, description_ar, icon_class, icon_color, display_order, is_active, created_at) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+                INSERT INTO treatment_types (code, name_ar, name_en, description_ar, icon_class, icon_color, display_order, is_active, created_at) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
             ");
             
             $result = $stmt->execute([
-                $code, $name_ar, $description_ar, $icon_class, 
+                $code, $name_ar, $code, $description_ar, $icon_class, 
                 $icon_color, $display_order, $is_active
             ]);
             
@@ -106,6 +109,9 @@ try {
             
             // التحقق من عدم تكرار الكود الجديد (إذا تم تغييره)
             if ($original_code !== $code) {
+                if (!preg_match('/^\w+$/', $code)) {
+                    throw new Exception('الكود يقبل الأحرف الإنجليزية والأرقام والشرطة السفلية فقط، مثل: root_canal');
+                }
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM treatment_types WHERE code = ?");
                 $stmt->execute([$code]);
                 if ($stmt->fetchColumn() > 0) {
@@ -133,25 +139,8 @@ try {
                     throw new Exception('فشل في تحديث نوع العلاج');
                 }
                 
-                // إذا تم تغيير الكود، نحتاج لتحديث الجداول المرتبطة
+                // إذا تم تغيير الكود: الخيارات تتبعه عبر المفتاح الأجنبي (والمراحل مرتبطة بالخيارات)، والعلاجات المسجلة تُحدَّث هنا
                 if ($original_code !== $code) {
-                    // تحديث treatment_options
-                    $stmt = $pdo->prepare("
-                        UPDATE treatment_options 
-                        SET treatment_type_code = ? 
-                        WHERE treatment_type_code = ?
-                    ");
-                    $stmt->execute([$code, $original_code]);
-                    
-                    // تحديث treatment_stages
-                    $stmt = $pdo->prepare("
-                        UPDATE treatment_stages 
-                        SET treatment_type_code = ? 
-                        WHERE treatment_type_code = ?
-                    ");
-                    $stmt->execute([$code, $original_code]);
-                    
-                    // تحديث treatments
                     $stmt = $pdo->prepare("
                         UPDATE treatments 
                         SET treatment_type = ? 
@@ -193,12 +182,8 @@ try {
             $pdo->beginTransaction();
             
             try {
-                // حذف خيارات العلاج المرتبطة
+                // حذف خيارات العلاج المرتبطة (ومراحلها عبر المفتاح الأجنبي)
                 $stmt = $pdo->prepare("DELETE FROM treatment_options WHERE treatment_type_code = ?");
-                $stmt->execute([$code]);
-                
-                // حذف مراحل العلاج المرتبطة
-                $stmt = $pdo->prepare("DELETE FROM treatment_stages WHERE treatment_type_code = ?");
                 $stmt->execute([$code]);
                 
                 // حذف نوع العلاج

@@ -614,7 +614,7 @@ if ($action === 'add') {
     </div>
 
     <?php if ($action === 'add'): ?>
-    <script src="../assets/js/patient-search.js"></script>
+    <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
     <script>
     (function () {
         const SLOTS = <?= json_encode($booking_slots) ?>;
@@ -652,7 +652,7 @@ if ($action === 'add') {
             const o = patientSelect.value ? patientSelect.options[patientSelect.selectedIndex] : null;
             if (!o) { infoEl.className = 'edsm-picked is-empty'; infoEl.textContent = 'لم يتم اختيار مريض بعد'; return; }
             let html = '<strong>' + esc(o.dataset.name) + '</strong>';
-            const meta = [o.dataset.phone, o.dataset.age ? o.dataset.age + ' سنة' : ''].filter(Boolean).join(' · ');
+            const meta = [o.dataset.phone && '\u200E' + o.dataset.phone, o.dataset.age ? o.dataset.age + ' سنة' : ''].filter(Boolean).join(' · ');
             if (meta) html += '<span class="edsm-num">' + esc(meta) + '</span>';
             if (o.dataset.history) html += '<em class="is-alert"><i class="fas fa-heartbeat"></i> ' + esc(o.dataset.history) + '</em>';
             if (o.dataset.allergies) html += '<em class="is-alert"><i class="fas fa-allergies"></i> حساسية: ' + esc(o.dataset.allergies) + '</em>';

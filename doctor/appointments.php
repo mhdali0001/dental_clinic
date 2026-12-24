@@ -101,9 +101,7 @@ try {
             break;
     }
     if ($search !== '') {
-        $where[] = '(p.name LIKE ? OR p.phone LIKE ?)';
-        $params[] = "%$search%";
-        $params[] = "%$search%";
+        $where[] = searchCondition($search, ['p.name', 'p.phone'], $params);
     }
     if ($type_filter !== '') {
         $where[] = 'a.treatment_type = ?';
@@ -236,7 +234,7 @@ $currentPage = 'appointments';
             <!-- ================= الشريط الجانبي ================= -->
             <aside class="space-y-6 lg:col-span-1 order-2 lg:order-none">
                 <!-- تقويم الشهر -->
-                <div class="edsm-card edsm-mini-cal fade-in">
+                <div class="edsm-card edsm-mini-cal fade-in" data-live-region="calendar">
                     <div class="edsm-mini-cal-head">
                         <a href="<?= htmlspecialchars(appointmentsUrl(['date' => $prevMonth])) ?>" class="edsm-mini-cal-nav" title="الشهر السابق"><i class="fas fa-chevron-right"></i></a>
                         <strong><?= $arabicMonths[(int)$monthStart->format('n')] . ' ' . $monthStart->format('Y') ?></strong>
@@ -354,7 +352,7 @@ $currentPage = 'appointments';
 
             <!-- ================= المحتوى الرئيسي ================= -->
             <section class="edsm-card lg:col-span-2 order-1 lg:order-none fade-in" style="padding: 0;">
-                <nav class="edsm-tabs">
+                <nav class="edsm-tabs" data-live-region="tabs">
                     <a href="<?= htmlspecialchars(appointmentsUrl(['view' => 'list'])) ?>" class="<?= $view === 'list' ? 'active' : '' ?>">
                         <i class="fas fa-list-ul"></i> قائمة المواعيد
                     </a>
@@ -372,8 +370,8 @@ $currentPage = 'appointments';
                         <input type="hidden" name="view" value="list">
                         <input type="hidden" name="date" value="<?= htmlspecialchars($selected_date) ?>">
                         <div class="relative">
-                            <i class="fas fa-search absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
-                            <input type="text" name="q" value="<?= htmlspecialchars($search) ?>" placeholder="البحث عن مريض بالاسم أو رقم الهاتف"
+                            <button type="submit" title="بحث" aria-label="بحث" class="absolute inset-y-0 right-0 px-4 flex items-center text-gray-400 hover:text-blue-600 transition"><i class="fas fa-search"></i></button>
+                            <input type="text" name="q" data-live-search value="<?= htmlspecialchars($search) ?>" placeholder="البحث عن مريض بالاسم أو رقم الهاتف"
                                    class="edsm-field" style="padding-right: 42px; height: 48px;">
                         </div>
                         <div>
@@ -407,14 +405,17 @@ $currentPage = 'appointments';
                                 </div>
                                 <div class="flex gap-2">
                                     <button type="submit" class="edsm-btn edsm-btn-lg flex-1"><i class="fas fa-filter"></i> تصفية</button>
+                                    <span data-live-region="clear" style="display: contents;">
                                     <?php if ($search !== '' || $type_filter !== '' || $status_filter !== '' || $range !== 'day'): ?>
                                         <a href="<?= htmlspecialchars(appointmentsUrl(['q' => null, 'type' => null, 'status' => null, 'range' => null])) ?>" class="edsm-btn edsm-btn-ghost edsm-btn-lg" title="مسح الفلاتر"><i class="fas fa-times"></i></a>
                                     <?php endif; ?>
+                                    </span>
                                 </div>
                             </div>
                         </div>
                     </form>
 
+                    <div data-live-region="list">
                     <!-- ملخص النتائج -->
                     <div class="flex flex-wrap items-center justify-between gap-2 mt-5 mb-3">
                         <div class="font-bold text-gray-800">
@@ -464,17 +465,17 @@ $currentPage = 'appointments';
                                             <td class="edsm-num font-bold"><?= date('d/m/Y', strtotime($appointment['appointment_date'])) ?></td>
                                             <td class="edsm-num"><?= date('H:i', strtotime($appointment['appointment_time'])) ?></td>
                                             <td>
-                                                <a href="patient_profile.php?id=<?= $appointment['patient_id'] ?>" class="font-bold text-gray-800 hover:text-blue-600">
+                                                <a href="patient_profile.php?id=<?= $appointment['patient_id'] ?>" class="font-bold text-gray-800 hover:text-blue-600" data-hl>
                                                     <?= htmlspecialchars($appointment['patient_name']) ?>
                                                 </a>
                                                 <?php if ($hasAlert): ?>
                                                     <i class="fas fa-exclamation-triangle text-red-500 text-xs mr-1"
                                                        title="<?= htmlspecialchars(trim(($appointment['medical_history'] ? 'التاريخ المرضي: ' . $appointment['medical_history'] . "\n" : '') . ($appointment['allergies'] ? 'الحساسية: ' . $appointment['allergies'] : ''))) ?>"></i>
                                                 <?php endif; ?>
-                                                <?php if (!empty($appointment['notes'])): ?>
-                                                    <i class="far fa-sticky-note text-gray-400 text-xs mr-1" title="<?= htmlspecialchars($appointment['notes']) ?>"></i>
+                                                <div class="text-xs text-gray-500 edsm-num" dir="ltr" style="text-align: right;" data-hl><?= htmlspecialchars($appointment['phone'] ?? '') ?></div>
+                                                <?php if (trim((string)$appointment['notes']) !== ''): ?>
+                                                    <div class="edsm-row-note"><i class="far fa-sticky-note"></i><?= htmlspecialchars(trim($appointment['notes'])) ?></div>
                                                 <?php endif; ?>
-                                                <div class="text-xs text-gray-500 edsm-num" dir="ltr" style="text-align: right;"><?= htmlspecialchars($appointment['phone'] ?? '') ?></div>
                                             </td>
                                             <td class="font-bold text-gray-700"><?= htmlspecialchars($appointment['treatment_type']) ?></td>
                                             <td>
@@ -513,6 +514,7 @@ $currentPage = 'appointments';
                             </table>
                         </div>
                     <?php endif; ?>
+                    </div>
 
                 <?php else: /* ---------- عرض التقويم ---------- */ ?>
                     <div class="flex items-center justify-between mb-4">
@@ -554,7 +556,7 @@ $currentPage = 'appointments';
         </div>
     </div>
 
-    <script src="../assets/js/patient-search.js"></script>
+    <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
     <script>
         // بحث عن المريض في نموذج الحجز السريع
         PatientSearch.attach(document.getElementById('quickPatientSelect'), {
@@ -563,10 +565,26 @@ $currentPage = 'appointments';
             inputClass: 'edsm-field edsm-field-search'
         });
 
-        // تغيير الفلاتر يطبّقها مباشرة
-        document.querySelectorAll('#appointmentsFilter select').forEach(select => {
-            select.addEventListener('change', () => select.form.submit());
-        });
+        // البحث الجديد عن مريض يشمل كل مواعيده وليس اليوم المحدد فقط (ويمكن تضييق الفترة بعده)، ومسحه يعيد اليوم المحدد
+        const filterForm = document.getElementById('appointmentsFilter');
+        if (filterForm) {
+            const { q, range } = filterForm.elements;
+            let searching = q.value.trim() !== '';
+            let widened = false;
+            range.addEventListener('change', () => { widened = false; });
+            filterForm.addEventListener('submit', () => {
+                const hasTerm = q.value.trim() !== '';
+                if (hasTerm && !searching && range.value === 'day') {
+                    range.value = 'all';
+                    widened = true;
+                } else if (!hasTerm && widened) {
+                    range.value = 'day';
+                    widened = false;
+                }
+                searching = hasTerm;
+            });
+        }
     </script>
+    <script src="../assets/js/live-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/live-search.js') ?>"></script>
 </body>
 </html>

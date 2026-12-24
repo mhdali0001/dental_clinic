@@ -2,6 +2,7 @@
 session_start();
 require_once '../config/database.php';
 require_once '../includes/functions.php';
+require_once '../includes/xlsx.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
 checkLogin('doctor');
@@ -53,8 +54,12 @@ $where_conditions = ["p.status = 'active'"];
 $params = [];
 
 if ($search !== '') {
-    $where_conditions[] = "(p.name LIKE ? OR p.phone LIKE ? OR p.email LIKE ? OR p.medical_history LIKE ? OR p.id = ?)";
-    array_push($params, "%$search%", "%$search%", "%$search%", "%$search%", (int)ltrim($search, '0'));
+    $search_sql = searchCondition($search, ['p.name', 'p.phone', 'p.email', 'p.medical_history'], $params);
+    if (ctype_digit($search)) { // رقم الملف
+        $search_sql = "($search_sql OR p.id = ?)";
+        $params[] = (int)$search;
+    }
+    $where_conditions[] = $search_sql;
 }
 
 switch ($filter) {
@@ -98,6 +103,15 @@ if (!isset($sortColumns[$sort])) {
 $order_clause = 'ORDER BY ' . $sortColumns[$sort] . ' ' . strtoupper($dir) . ($sort === 'recent' ? ', p.created_at DESC' : '');
 
 try {
+    // تصدير الأسماء والأرقام: كل نتائج البحث والتصفية الحالية، لا الصفحة المعروضة فقط
+    if (isset($_GET['export'])) {
+        $stmt = $pdo->prepare("SELECT p.name, p.phone FROM patients p WHERE $where_clause ORDER BY TRIM(p.name)");
+        $stmt->execute($params);
+        $rows = array_map(fn($p) => [trim($p['name']), trim((string)$p['phone'])], $stmt->fetchAll(PDO::FETCH_ASSOC));
+        logActivity($doctor_id, 'export', 'patients', null, 'تصدير أسماء وأرقام المرضى (' . count($rows) . ')');
+        sendXlsx('أسماء وأرقام المرضى ' . date('Y-m-d'), ['المرضى' => array_merge([['اسم المريض', 'رقم الهاتف']], $rows)]);
+    }
+
     $count_stmt = $pdo->prepare("SELECT COUNT(*) FROM patients p WHERE $where_clause");
     $count_stmt->execute($params);
     $total_patients = $count_stmt->fetchColumn();
@@ -152,8 +166,8 @@ foreach (['filter' => $filter, 'doctor' => $treating_doctor ?: '', 'sort' => $_G
 }
 $pageHeadActions = '
     <form method="GET" class="edsm-head-search" role="search">' . $hidden . '
-        <i class="fas fa-search"></i>
-        <input type="text" name="search" value="' . htmlspecialchars($search) . '" placeholder="البحث عن مريض بالاسم أو الرقم أو الهاتف..." aria-label="البحث عن مريض">
+        <button type="submit" title="بحث" aria-label="بحث"><i class="fas fa-search"></i></button>
+        <input type="text" name="search" data-live-search value="' . htmlspecialchars($search) . '" placeholder="البحث عن مريض بالاسم أو الرقم أو الهاتف..." aria-label="البحث عن مريض">
     </form>';
 
 // Header configuration
@@ -195,7 +209,7 @@ function sortHeader($label, $key, $sort, $dir) {
             <aside class="space-y-6 order-2 lg:order-none">
                 <div class="edsm-card fade-in">
                     <h3 class="edsm-card-title" style="font-size: 17px; margin-bottom: 12px;">ملخص المرضى</h3>
-                    <div class="edsm-summary">
+                    <div class="edsm-summary" data-live-region="summary">
                         <a href="<?= htmlspecialchars(patientsUrl(['filter' => null, 'page' => null])) ?>" class="edsm-summary-row">
                             <span>إجمالي الملفات:</span>
                             <strong class="edsm-num"><?= number_format((int)$summary['total']) ?></strong>
@@ -234,7 +248,7 @@ function sortHeader($label, $key, $sort, $dir) {
             </aside>
 
             <!-- ================= قائمة المرضى ================= -->
-            <section class="edsm-card lg:col-span-3 order-1 lg:order-none fade-in" style="padding: 18px 20px 20px;">
+            <section class="edsm-card lg:col-span-3 order-1 lg:order-none fade-in" style="padding: 18px 20px 20px;" data-live-region="list">
                 <div class="flex flex-wrap items-center gap-3 mb-4">
                     <nav class="edsm-pills" aria-label="تصفية المرضى">
                         <?php foreach ($filterLabels as $key => $label): ?>
@@ -252,9 +266,14 @@ function sortHeader($label, $key, $sort, $dir) {
                             <?php endforeach; ?>
                         </select>
                     </form>
-                    <a href="../nurse/patients.php?action=add" class="edsm-btn edsm-btn-lg" style="margin-inline-start: auto;">
-                        <i class="fas fa-plus"></i> إضافة مريض جديد
-                    </a>
+                    <div class="flex flex-wrap gap-2" style="margin-inline-start: auto;">
+                        <?php if ($total_patients): ?>
+                            <a href="<?= htmlspecialchars(patientsUrl(['export' => 1, 'page' => null])) ?>" class="edsm-btn edsm-btn-lg edsm-btn-outline-green" title="ملف Excel بأسماء وأرقام المرضى المعروضين (<?= number_format($total_patients) ?>)">
+                                <i class="fas fa-file-excel"></i> تصدير الأسماء والأرقام
+                            </a>
+                        <?php endif; ?>
+                        <a href="../nurse/patients.php?action=add" class="edsm-btn edsm-btn-lg"><i class="fas fa-plus"></i> إضافة مريض جديد</a>
+                    </div>
                 </div>
 
                 <?php if ($search !== '' || $filter !== '' || $treating_doctor): ?>
@@ -295,7 +314,7 @@ function sortHeader($label, $key, $sort, $dir) {
                                     ?>
                                     <tr>
                                         <td>
-                                            <a href="patient_profile.php?id=<?= $patient['id'] ?>" class="font-bold text-gray-800 hover:text-blue-600"><?= htmlspecialchars($patient['name']) ?></a>
+                                            <a href="patient_profile.php?id=<?= $patient['id'] ?>" class="font-bold text-gray-800 hover:text-blue-600" data-hl><?= htmlspecialchars($patient['name']) ?></a>
                                             <?php if ($patient['outstanding_balance'] > 0): ?>
                                                 <div class="text-xs text-red-600 mt-0.5" title="الرصيد المتبقي">
                                                     <i class="fas fa-wallet"></i> <span class="edsm-num"><?= number_format($patient['outstanding_balance']) ?></span> ل.س
@@ -306,7 +325,7 @@ function sortHeader($label, $key, $sort, $dir) {
                                         <td class="edsm-num"><?= $patient['age'] !== null ? (int)$patient['age'] : '—' ?></td>
                                         <td><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></td>
                                         <td class="edsm-num" dir="ltr" style="text-align: right;">
-                                            <a href="tel:<?= htmlspecialchars($patient['phone']) ?>" class="hover:text-blue-600"><?= htmlspecialchars($patient['phone']) ?></a>
+                                            <a href="tel:<?= htmlspecialchars($patient['phone']) ?>" class="hover:text-blue-600" data-hl><?= htmlspecialchars($patient['phone']) ?></a>
                                         </td>
                                         <td class="edsm-num"><?= $lastVisit ? date('d/m/Y', strtotime($lastVisit)) : '<span class="text-gray-400">—</span>' ?></td>
                                         <td>
@@ -356,18 +375,7 @@ function sortHeader($label, $key, $sort, $dir) {
         </div>
     </div>
 
-    <script>
-        // البحث يُطبَّق تلقائياً بعد التوقف عن الكتابة
-        const headSearch = document.querySelector('.edsm-head-search input[name="search"]');
-        let searchTimer;
-        headSearch?.addEventListener('input', function () {
-            clearTimeout(searchTimer);
-            searchTimer = setTimeout(() => this.form.submit(), 800);
-        });
-        if (headSearch && headSearch.value) {
-            headSearch.focus();
-            headSearch.setSelectionRange(headSearch.value.length, headSearch.value.length);
-        }
-    </script>
+    <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
+    <script src="../assets/js/live-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/live-search.js') ?>"></script>
 </body>
 </html>

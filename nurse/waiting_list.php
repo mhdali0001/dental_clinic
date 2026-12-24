@@ -409,13 +409,14 @@ function getWaitingTime($arrival_time) {
                     
                     <!-- Patient Selection -->
                     <div>
-                        <label class="block text-gray-700 font-semibold mb-2">المريض *</label>
-                        <select name="patient_id" required 
+                        <label for="waitingPatientSearch" class="block text-gray-700 font-semibold mb-2">المريض *</label>
+                        <select name="patient_id" id="waitingPatientSelect" required
                                 class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
                             <option value="">اختر مريض...</option>
                             <?php foreach ($patients_list as $patient): ?>
-                                <option value="<?= $patient['id'] ?>" <?= $preselected_patient == $patient['id'] ? 'selected' : '' ?>>
-                                    <?= htmlspecialchars($patient['name']) ?> - <?= $patient['phone'] ?>
+                                <option value="<?= $patient['id'] ?>" data-name="<?= htmlspecialchars($patient['name']) ?>"
+                                        data-phone="<?= htmlspecialchars($patient['phone'] ?? '') ?>" <?= $preselected_patient == $patient['id'] ? 'selected' : '' ?>>
+                                    <?= htmlspecialchars($patient['name']) ?> - <?= htmlspecialchars($patient['phone'] ?? '') ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -602,6 +603,7 @@ function getWaitingTime($arrival_time) {
         <?php endif; ?>
     </div>
 
+    <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
     <script>
         // تحديث تلقائي كل دقيقتين
         setInterval(function() {
@@ -640,9 +642,15 @@ function getWaitingTime($arrival_time) {
             }
         });
         
-        // Auto-focus on patient select if form is visible
-        if (document.querySelector('select[name="patient_id"]')) {
-            document.querySelector('select[name="patient_id"]').focus();
+        // بحث عن المريض بالاسم أو الهاتف (نموذج الإضافة فقط)
+        const waitingPatient = document.getElementById('waitingPatientSelect');
+        if (waitingPatient) {
+            const patientSearch = PatientSearch.attach(waitingPatient, {
+                inputId: 'waitingPatientSearch',
+                inputClass: 'w-full p-3 pr-10 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent'
+            });
+            // على الشاشات الكبيرة فقط: على الجوال تفتح القائمة ولوحة المفاتيح فوق النموذج
+            if (!waitingPatient.value && window.matchMedia('(min-width: 1024px)').matches) patientSearch.input.focus();
         }
     </script>
 </body>

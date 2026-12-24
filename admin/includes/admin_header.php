@@ -64,6 +64,12 @@ $navItems = [
         'icon' => 'fas fa-user-md',
         'label' => 'إدارة الأطباء',
         'badge' => null
+    ],
+    'settings' => [
+        'url' => 'settings.php',
+        'icon' => 'fas fa-tags',
+        'label' => 'العلاجات والأسعار',
+        'badge' => null
     ]
 ];
 

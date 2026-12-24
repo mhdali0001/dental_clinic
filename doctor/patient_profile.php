@@ -3,6 +3,7 @@ session_start();
 require_once '../config/database.php';
 require_once '../includes/functions.php';
 require_once '../includes/followup_helpers.php';
+require_once '../includes/treatment_helpers.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
 checkLogin('doctor');
@@ -23,7 +24,7 @@ if (!$patient_id) {
 $today = $pdo->query("SELECT CURDATE()")->fetchColumn();
 
 $note_types = ['general' => 'عامة', 'medical' => 'طبية', 'behavioral' => 'سلوكية', 'financial' => 'مالية', 'reminder' => 'تذكير'];
-$payment_methods = ['cash' => 'نقداً', 'card' => 'بطاقة ائتمانية', 'bank_transfer' => 'تحويل بنكي', 'insurance' => 'تأمين'];
+$payment_methods = PAYMENT_METHODS;
 $appointment_statuses = [
     'scheduled' => ['مجدول', 'scheduled'],
     'confirmed' => ['مؤكد', 'confirmed'],
@@ -51,7 +52,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_n
     exit;
 }
 
-// رسائل قادمة من صفحات أخرى (تعديل البيانات، المتابعات) أو من إضافة ملاحظة
+// ---------- حذف علاج (من هنا أو من قائمة العلاجات وتفاصيل العلاج) ----------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete_treatment') {
+    try {
+        $patient_id = deleteTreatment((int)($_POST['treatment_id'] ?? 0));
+        $_SESSION['patient_profile_success'] = 'تم حذف العلاج';
+    } catch (InvalidArgumentException $e) {
+        $_SESSION['patient_profile_error'] = $e->getMessage();
+    } catch (PDOException $e) {
+        $_SESSION['patient_profile_error'] = 'خطأ في حذف العلاج: ' . $e->getMessage();
+    }
+    header('Location: patient_profile.php?id=' . $patient_id . '#treatments');
+    exit;
+}
+
+// رسائل قادمة من صفحات أخرى (تعديل البيانات، المتابعات، العلاج) أو من إضافة ملاحظة
 $profile_success_message = $_SESSION['patient_profile_success'] ?? '';
 $profile_error_message = $_SESSION['patient_profile_error'] ?? '';
 unset($_SESSION['patient_profile_success'], $_SESSION['patient_profile_error']);
@@ -67,19 +82,6 @@ function ageLabel($years) {
     if ($years === 2) return 'عامان';
     if ($years >= 3 && $years <= 10) return $years . ' أعوام';
     return $years . ' عاماً';
-}
-
-// [الحالة، المراحل المنجزة، عدد المراحل]؛ "مكتمل" = أُنهي العلاج ولا توجد مرحلة غير منجزة
-function treatmentState(array $t) {
-    $stages = json_decode((string)($t['treatment_stages'] ?? ''), true);
-    $stages = is_array($stages) ? $stages : [];
-    $done = count(array_filter($stages, fn($s) => !empty($s['completed'])));
-    if ($t['status'] === 'cancelled') {
-        return ['cancelled', $done, count($stages)];
-    }
-    $pending = count(array_filter($stages, fn($s) => is_array($s) && array_key_exists('completed', $s) && !$s['completed']));
-    $finished = ($t['status'] === 'completed' || $t['completed_at'] || trim((string)$t['completion_notes']) !== '') && $pending === 0;
-    return [$finished ? 'completed' : 'in_progress', $done, count($stages)];
 }
 
 // ---------- بيانات المريض ----------
@@ -109,8 +111,7 @@ if ($patient) {
     try {
         // العلاجات
         $stmt = $pdo->prepare("
-            SELECT t.*, u.full_name AS doctor_name, COALESCE(tt.name_ar, t.treatment_type) AS type_name,
-                   (SELECT COALESCE(SUM(pay.amount), 0) FROM payments pay WHERE pay.treatment_id = t.id) AS paid
+            SELECT t.*, u.full_name AS doctor_name, COALESCE(tt.name_ar, t.treatment_type) AS type_name
             FROM treatments t
             LEFT JOIN users u ON t.doctor_id = u.id
             LEFT JOIN treatment_types tt ON tt.code = t.treatment_type
@@ -119,6 +120,11 @@ if ($patient) {
         ");
         $stmt->execute([$patient_id]);
         $treatments = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $paid_amounts = treatmentPaidAmounts($patient_id);
+        foreach ($treatments as &$t) {
+            $t['paid'] = $paid_amounts[$t['id']];
+        }
+        unset($t);
 
         // أسماء الأسنان (ترقيم FDI)
         $tooth_names = $pdo->query("SELECT tooth_number, name_ar FROM teeth_info")->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -221,8 +227,17 @@ if ($patient) {
     $upcoming_total = count($upcoming);
     $upcoming = array_slice($upcoming, 0, 4);
 
+    // تبويب الملاحظات: ملاحظات المريض مع ملاحظات علاجاته، الأحدث أولاً
+    $all_notes = array_map(fn($n) => ['at' => $n['created_at'], 'note' => $n], $notes);
+    foreach ($treatments as $t) {
+        if ($t['texts'] = treatmentNotes($t)) {
+            $all_notes[] = ['at' => $t['treatment_date'] . substr((string)$t['created_at'], 10), 'treatment' => $t];
+        }
+    }
+    usort($all_notes, fn($a, $b) => $b['at'] <=> $a['at']);
+
     $medical_notes = array_slice(array_values(array_filter($notes, fn($n) => $n['note_type'] === 'medical')), 0, 2);
-    $treatments_with_cost = array_values(array_filter($treatments, fn($t) => (float)$t['cost'] > 0));
+    $treatments_with_cost = array_values(array_filter($treatments, fn($t) => (float)$t['cost'] > 0 || (string)($t['agreed_cost_note'] ?? '') !== ''));
 }
 
 // ---------- مخطط الأسنان (قوسان على شكل بيضاوي كما في التصميم) ----------
@@ -436,7 +451,7 @@ $currentPage = 'patients';
                         </a>
                         <a href="#teeth" data-tab="teeth" role="tab">المخطط السني</a>
                         <a href="#notes" data-tab="notes" role="tab">الملاحظات
-                            <?php if ($notes): ?><span class="edsm-tab-count edsm-num"><?= count($notes) ?></span><?php endif; ?>
+                            <?php if ($all_notes): ?><span class="edsm-tab-count edsm-num"><?= count($all_notes) ?></span><?php endif; ?>
                         </a>
                         <a href="#appointments" data-tab="appointments" role="tab">المواعيد</a>
                         <a href="#accounts" data-tab="accounts" role="tab">الحسابات
@@ -484,11 +499,12 @@ $currentPage = 'patients';
                                                 </td>
                                                 <td class="no-print">
                                                     <div class="edsm-actions-cell">
-                                                        <a href="treatments.php?action=edit&amp;id=<?= $t['id'] ?>" class="edsm-icon-action is-blue" title="تعديل العلاج"><i class="far fa-pen-to-square"></i></a>
+                                                        <a href="treatments.php?action=edit&amp;id=<?= $t['id'] ?>&amp;back=patient" class="edsm-icon-action is-blue" title="تعديل العلاج"><i class="far fa-pen-to-square"></i></a>
                                                         <?php if ($t['state'] === 'in_progress'): ?>
                                                             <a href="treatment_new.php?complete_id=<?= $t['id'] ?>" class="edsm-icon-action is-green" title="متابعة العلاج"><i class="fas fa-play"></i></a>
                                                         <?php endif; ?>
                                                         <a href="treatment_details.php?id=<?= $t['id'] ?>" class="edsm-icon-action is-blue" title="عرض التفاصيل"><i class="far fa-eye"></i></a>
+                                                        <?= deleteTreatmentButton($t, $t['type_name'], 'edsm-icon-action is-red', '<i class="far fa-trash-alt"></i>') ?>
                                                     </div>
                                                 </td>
                                             </tr>
@@ -556,11 +572,25 @@ $currentPage = 'patients';
                                 <button type="button" class="edsm-btn edsm-btn-ghost" id="noteCancel">إلغاء</button>
                             </div>
                         </form>
-                        <?php if (empty($notes)): ?>
+                        <?php if (empty($all_notes)): ?>
                             <p class="text-sm text-gray-500 py-6 text-center">لا توجد ملاحظات مسجلة</p>
                         <?php else: ?>
                             <div class="space-y-3">
-                                <?php foreach ($notes as $note): ?>
+                                <?php foreach ($all_notes as $item): ?>
+                                    <?php if (isset($item['treatment'])): $t = $item['treatment']; ?>
+                                    <article class="edsm-note">
+                                        <div class="edsm-note-head">
+                                            <span class="edsm-note-type is-treatment"><i class="fas fa-tooth"></i> علاج: <?= htmlspecialchars($t['type_name']) ?></span>
+                                            <span>
+                                                <span class="edsm-num"><?= date('d/m/Y', strtotime($t['treatment_date'])) ?></span> · <?= htmlspecialchars(doctorLabel($t['doctor_name'])) ?>
+                                                · <a href="treatment_details.php?id=<?= $t['id'] ?>" class="edsm-link no-print">عرض العلاج</a>
+                                            </span>
+                                        </div>
+                                        <?php foreach ($t['texts'] as [$label, $text]): ?>
+                                            <p><strong><?= htmlspecialchars($label) ?>:</strong> <?= nl2br(htmlspecialchars($text)) ?></p>
+                                        <?php endforeach; ?>
+                                    </article>
+                                    <?php continue; endif; $note = $item['note']; ?>
                                     <article class="edsm-note">
                                         <div class="edsm-note-head">
                                             <span class="edsm-note-type is-<?= htmlspecialchars($note['note_type'] ?: 'general') ?>"><?= $note_types[$note['note_type']] ?? 'عامة' ?></span>
@@ -624,16 +654,21 @@ $currentPage = 'patients';
                             <h4 class="edsm-subtitle">تكاليف العلاجات</h4>
                             <div class="edsm-table-wrap">
                                 <table class="edsm-table">
-                                    <thead><tr><th>العلاج</th><th>التاريخ</th><th>التكلفة</th><th>المدفوع</th><th>المتبقي</th></tr></thead>
+                                    <thead><tr><th>العلاج</th><th>التاريخ</th><th>التكلفة</th><th>المدفوع</th><th>المتبقي</th><th class="text-center no-print">تعديل</th></tr></thead>
                                     <tbody>
                                         <?php foreach ($treatments_with_cost as $t): ?>
                                             <?php $rest = $t['cost'] - $t['paid']; ?>
                                             <tr>
-                                                <td class="font-bold text-gray-800"><?= htmlspecialchars($t['type_name']) ?></td>
+                                                <td class="font-bold text-gray-800"><?= htmlspecialchars($t['type_name']) ?>
+                                                    <?php if ((string)($t['agreed_cost_note'] ?? '') !== ''): ?>
+                                                        <div class="text-xs font-normal text-gray-600 mt-1 break-words" title="الكلفة المتفق عليها (إعادة التأهيل)"><i class="fas fa-handshake text-yellow-600"></i> <?= nl2br(htmlspecialchars($t['agreed_cost_note'])) ?></div>
+                                                    <?php endif; ?>
+                                                </td>
                                                 <td class="edsm-num whitespace-nowrap"><?= date('d/m/Y', strtotime($t['treatment_date'])) ?></td>
                                                 <td class="edsm-num whitespace-nowrap"><?= money($t['cost']) ?></td>
                                                 <td class="edsm-num whitespace-nowrap text-green-700"><?= money($t['paid']) ?></td>
                                                 <td class="edsm-num whitespace-nowrap font-bold <?= $rest > 0 ? 'text-red-600' : 'text-green-700' ?>"><?= money(max(0, $rest)) ?></td>
+                                                <td class="text-center no-print"><a href="treatments.php?action=edit&amp;id=<?= $t['id'] ?>&amp;back=accounts" class="edsm-icon-action is-blue" title="تعديل العلاج والسعر"><i class="far fa-pen-to-square"></i></a></td>
                                             </tr>
                                         <?php endforeach; ?>
                                     </tbody>
@@ -647,7 +682,7 @@ $currentPage = 'patients';
                         <?php else: ?>
                             <div class="edsm-table-wrap">
                                 <table class="edsm-table">
-                                    <thead><tr><th>التاريخ</th><th>المبلغ</th><th>طريقة الدفع</th><th>العلاج</th><th>الإيصال</th><th>بواسطة</th></tr></thead>
+                                    <thead><tr><th>التاريخ</th><th>المبلغ</th><th>طريقة الدفع</th><th>العلاج</th><th>الإيصال</th><th>بواسطة</th><th class="text-center no-print">تعديل</th></tr></thead>
                                     <tbody>
                                         <?php foreach ($payments as $pay): ?>
                                             <tr>
@@ -656,8 +691,12 @@ $currentPage = 'patients';
                                                 <td class="whitespace-nowrap"><?= $payment_methods[$pay['payment_method']] ?? htmlspecialchars($pay['payment_method']) ?></td>
                                                 <td><?= $pay['type_name'] ? htmlspecialchars($pay['type_name']) : '<span class="text-gray-500">دفعة عامة</span>' ?></td>
                                                 <td class="edsm-num"><?= $pay['receipt_number'] ? htmlspecialchars($pay['receipt_number']) : '—' ?></td>
-                                                <td class="whitespace-nowrap"><?= $pay['created_by_name'] ? htmlspecialchars($pay['created_by_name']) : '—' ?></td>
+                                                <td><?= $pay['created_by_name'] ? htmlspecialchars($pay['created_by_name']) : '—' ?></td>
+                                                <td class="text-center no-print"><a href="../nurse/patient_balance.php?action=edit_payment&amp;payment_id=<?= $pay['id'] ?>&amp;back=accounts" class="edsm-icon-action is-blue" title="تعديل الدفعة"><i class="far fa-pen-to-square"></i></a></td>
                                             </tr>
+                                            <?php if (trim((string)$pay['notes']) !== ''): ?>
+                                                <tr class="edsm-note-line"><td colspan="7"><div class="edsm-row-note"><i class="far fa-sticky-note"></i><?= htmlspecialchars(trim($pay['notes'])) ?></div></td></tr>
+                                            <?php endif; ?>
                                         <?php endforeach; ?>
                                     </tbody>
                                 </table>
@@ -697,7 +736,7 @@ $currentPage = 'patients';
                                 </div>
                             <?php endif; ?>
                         </dl>
-                        <a href="patient_edit.php?id=<?= $patient_id ?>" class="edsm-link text-sm mt-4 no-print"><i class="fas fa-pen text-xs"></i> تحديث التاريخ الطبي</a>
+                        <a href="patient_edit.php?id=<?= $patient_id ?>#medical" class="edsm-link text-sm mt-4 no-print"><i class="fas fa-pen text-xs"></i> تحديث التاريخ الطبي</a>
                     </section>
                 </div>
             </div>

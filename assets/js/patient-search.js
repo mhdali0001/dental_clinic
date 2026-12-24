@@ -5,6 +5,9 @@
 // الاستخدام:
 //   const search = PatientSearch.attach(document.getElementById('patientSelect'), { inputId: 'patientSearchInput' });
 //   search.sync();  // بعد تغيير select.value برمجياً دون إطلاق change
+//   search.show();  // عرض نتائج النص المكتوب (لزر بحث خارجي)
+//
+//   PatientSearch.highlight(element, PatientSearch.words('احمد 099'));  // تلوين الكلمات المطابقة (يستخدمه live-search.js)
 //
 // بيانات المريض تُقرأ من خصائص <option>: data-name و data-phone و data-age (وإلا نص الخيار).
 (function (window, document) {
@@ -16,7 +19,9 @@
         style.id = 'patient-search-styles';
         style.textContent =
             '.patient-search-native{position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;pointer-events:none;}' +
-            '.patient-search-option.active{background-color:#eff6ff;}';
+            '.patient-search-option.active{background-color:#eff6ff;}' +
+            '.edsm-card:has([role=combobox][aria-expanded=true]){overflow:visible;}' + // البطاقة تقصّ القائمة المفتوحة عند حافتها
+            '.search-hit{background-color:#FDE68A;color:inherit;border-radius:2px;}'; // بلا حشو حتى تبقى الحروف العربية متصلة
         document.head.appendChild(style);
     }
 
@@ -25,7 +30,7 @@
         return (text || '')
             .toString()
             .toLowerCase()
-            .replace(/[ً-ْـ]/g, '') // التشكيل والتطويل
+            .replace(/[ً-ْـ\u200E]/g, '') // التشكيل والتطويل وعلامة اتجاه الرقم الدولي
             .replace(/[أإآٱ]/g, 'ا')
             .replace(/ة/g, 'ه')
             .replace(/ى/g, 'ي')
@@ -34,12 +39,73 @@
             .trim();
     }
 
+    // كلمات نص البحث، و"-" هو فاصل الاسم والهاتف في خانة المريض المختار
+    function words(term) {
+        return normalize(term).split(' ').filter(word => word && word !== '-');
+    }
+
+    // يلوّن في نص العنصر كل موضع يطابق إحدى الكلمات، بنفس قواعد التطبيع ("احمد" يلوّن "أحمد")
+    function highlight(element, terms) {
+        injectStyles();
+        element.querySelectorAll('mark.search-hit').forEach(mark => mark.replaceWith(...mark.childNodes));
+        element.normalize();
+        if (!terms.length) return;
+
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+
+        nodes.forEach(node => {
+            // النص المطبَّع مع موضع كل حرف منه في النص الأصلي
+            let plain = '';
+            const origin = [];
+            Array.from(node.data).reduce((at, char) => {
+                const letter = /\s/.test(char) ? ' ' : normalize(char);
+                plain += letter;
+                for (let i = 0; i < letter.length; i++) origin.push(at);
+                return at + char.length;
+            }, 0);
+
+            const hits = new Set();
+            terms.forEach(term => {
+                for (let at = plain.indexOf(term); at !== -1; at = plain.indexOf(term, at + 1)) {
+                    const end = origin[at + term.length] ?? node.data.length;
+                    for (let i = origin[at]; i < end; i++) hits.add(i);
+                }
+            });
+            if (!hits.size) return;
+
+            const pieces = document.createDocumentFragment();
+            for (let start = 0, i = 1; i <= node.data.length; i++) {
+                if (i < node.data.length && hits.has(i) === hits.has(start)) continue;
+                const text = node.data.slice(start, i);
+                if (hits.has(start)) {
+                    const mark = document.createElement('mark');
+                    mark.className = 'search-hit';
+                    mark.textContent = text;
+                    pieces.append(mark);
+                } else {
+                    pieces.append(text);
+                }
+                start = i;
+            }
+            node.replaceWith(pieces);
+        });
+    }
+
+    // الأقرب أولاً: اسم يبدأ بنص البحث، ثم كلمات تبدأ بكلمات البحث، ثم التطابق في وسط الكلمة
+    function rank(patient, terms) {
+        if (patient.haystack.startsWith(terms.join(' '))) return 0;
+        const parts = patient.haystack.split(' ');
+        return terms.every(term => parts.some(part => part.startsWith(term))) ? 1 : 2;
+    }
+
     function optionName(option) {
         return option.dataset.name || option.textContent.trim().replace(/\s+/g, ' ');
     }
 
     function optionLabel(option) {
-        const phone = option.dataset.phone ? ' - ' + option.dataset.phone : '';
+        const phone = option.dataset.phone ? ' - \u200E' + option.dataset.phone : ''; // تبقى + في أول الرقم الدولي
         return optionName(option) + (option.dataset.name ? phone : '');
     }
 
@@ -137,15 +203,17 @@
         }
 
         function render(term) {
-            const words = normalize(term).split(' ').filter(Boolean);
-            const matches = words.length ? patients.filter(p => words.every(w => p.haystack.includes(w))) : patients;
+            const terms = words(term);
+            const matches = terms.length
+                ? patients.filter(p => terms.every(t => p.haystack.includes(t))).sort((a, b) => rank(a, terms) - rank(b, terms))
+                : patients;
             results = matches.slice(0, MAX_RESULTS);
 
             dropdown.innerHTML = '';
             if (results.length === 0) {
                 const empty = document.createElement('li');
                 empty.className = 'px-4 py-3 text-sm text-gray-500 text-center';
-                empty.textContent = 'لا يوجد مريض مطابق للبحث';
+                empty.textContent = terms.length ? 'لا يوجد مريض يطابق «' + term.trim() + '»' : 'لا يوجد مرضى';
                 dropdown.appendChild(empty);
             } else {
                 results.forEach((patient, index) => {
@@ -159,7 +227,12 @@
                     nameEl.textContent = patient.name;
                     const metaEl = document.createElement('div');
                     metaEl.className = 'text-sm text-gray-500';
-                    metaEl.textContent = [patient.phone, patient.age ? patient.age + ' سنة' : ''].filter(Boolean).join(' · ');
+                    const phoneEl = document.createElement('span');
+                    phoneEl.className = 'edsm-phone';
+                    phoneEl.textContent = patient.phone;
+                    metaEl.append(phoneEl, patient.age ? (patient.phone ? ' · ' : '') + patient.age + ' سنة' : '');
+                    highlight(nameEl, terms);
+                    highlight(phoneEl, terms);
 
                     li.appendChild(nameEl);
                     li.appendChild(metaEl);
@@ -178,12 +251,24 @@
             }
 
             open();
-            if (results.length) setActive(words.length ? 0 : -1);
+            if (results.length) setActive(terms.length ? 0 : -1);
         }
 
-        input.addEventListener('focus', () => {
-            input.select();
-            render(select.value ? '' : input.value);
+        // الخانة تعرض المريض المختار: تُحدَّد كاملة ليبدأ بحث جديد مكانها
+        function showsPicked() {
+            return !!select.value && input.value === optionLabel(select.options[select.selectedIndex]);
+        }
+
+        function show() {
+            if (document.activeElement !== input) input.focus();
+            if (showsPicked()) input.select();
+            render(showsPicked() ? '' : input.value);
+        }
+
+        input.addEventListener('focus', show);
+        input.addEventListener('click', () => {
+            if (dropdown.classList.contains('hidden')) show();
+            else if (showsPicked()) input.select(); // رفع زر الفأرة يلغي التحديد الذي تم عند التركيز
         });
         input.addEventListener('input', () => render(input.value));
         input.addEventListener('keydown', e => {
@@ -210,8 +295,8 @@
         select.addEventListener('change', sync);
 
         sync();
-        return { sync, input, select };
+        return { sync, show, input, select };
     }
 
-    window.PatientSearch = { attach, normalize };
+    window.PatientSearch = { attach, normalize, words, highlight };
 })(window, document);

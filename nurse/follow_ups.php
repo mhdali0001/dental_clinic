@@ -470,35 +470,14 @@ try {
 
                     <div class="space-y-4">
                         <div>
-                            <label class="block text-gray-700 font-medium mb-2">المريض *</label>
-                            <div class="relative">
-                                <input type="text"
-                                       id="patient_search_modal"
-                                       placeholder="ابحث عن المريض بالاسم أو رقم الهاتف..."
-                                       class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                       autocomplete="off">
-                                <input type="hidden" name="patient_id" id="selected_patient_id_modal" required>
-                                <div id="patient_dropdown_modal" class="absolute z-10 w-full bg-white border border-gray-300 rounded-lg shadow-lg max-h-60 overflow-y-auto hidden">
-                                    <?php foreach ($patients as $patient): ?>
-                                        <div class="patient-option-modal cursor-pointer p-3 hover:bg-gray-100 border-b border-gray-100"
-                                             data-id="<?= $patient['id'] ?>"
-                                             data-name="<?= htmlspecialchars($patient['name']) ?>"
-                                             data-phone="<?= $patient['phone'] ?>">
-                                            <div class="font-medium text-gray-900"><?= htmlspecialchars($patient['name']) ?></div>
-                                            <div class="text-sm text-gray-600"><?= $patient['phone'] ?></div>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            </div>
-                            <div id="selected_patient_info_modal" class="mt-2 p-2 bg-green-50 border border-green-200 rounded-lg hidden">
-                                <div class="text-sm text-green-800">
-                                    <i class="fas fa-user ml-1"></i>
-                                    <span id="selected_patient_display_modal"></span>
-                                    <button type="button" onclick="clearPatientSelectionModal()" class="mr-2 text-red-600 hover:text-red-800">
-                                        <i class="fas fa-times"></i>
-                                    </button>
-                                </div>
-                            </div>
+                            <label for="followupPatientSearch" class="block text-gray-700 font-medium mb-2">المريض *</label>
+                            <select name="patient_id" id="followupPatient" required>
+                                <option value="">اختر المريض...</option>
+                                <?php foreach ($patients as $patient): ?>
+                                    <option value="<?= $patient['id'] ?>" data-name="<?= htmlspecialchars($patient['name']) ?>"
+                                            data-phone="<?= htmlspecialchars($patient['phone'] ?? '') ?>"><?= htmlspecialchars($patient['name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
 
                         <div>
@@ -583,81 +562,24 @@ try {
         </div>
     </div>
 
+    <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
     <script>
-        // Patient search functionality for modal
-        const patientSearchModal = document.getElementById('patient_search_modal');
-        const patientDropdownModal = document.getElementById('patient_dropdown_modal');
-        const selectedPatientIdModal = document.getElementById('selected_patient_id_modal');
-        const selectedPatientInfoModal = document.getElementById('selected_patient_info_modal');
-        const selectedPatientDisplayModal = document.getElementById('selected_patient_display_modal');
-        const patientOptionsModal = document.querySelectorAll('.patient-option-modal');
-
-        // Patient search input handler for modal
-        patientSearchModal?.addEventListener('input', function() {
-            const searchTerm = this.value.toLowerCase();
-            let hasVisibleOptions = false;
-
-            patientOptionsModal.forEach(option => {
-                const name = option.dataset.name.toLowerCase();
-                const phone = option.dataset.phone.toLowerCase();
-
-                if (name.includes(searchTerm) || phone.includes(searchTerm)) {
-                    option.style.display = 'block';
-                    hasVisibleOptions = true;
-                } else {
-                    option.style.display = 'none';
-                }
-            });
-
-            if (searchTerm && hasVisibleOptions) {
-                patientDropdownModal.classList.remove('hidden');
-            } else {
-                patientDropdownModal.classList.add('hidden');
-            }
+        const followupPatient = document.getElementById('followupPatient');
+        const followupSearch = PatientSearch.attach(followupPatient, {
+            inputId: 'followupPatientSearch',
+            inputClass: 'w-full p-3 pr-10 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent'
         });
-
-        // Show dropdown on focus for modal
-        patientSearchModal?.addEventListener('focus', function() {
-            if (this.value && !selectedPatientIdModal.value) {
-                patientDropdownModal.classList.remove('hidden');
-            }
-        });
-
-        // Handle patient selection for modal
-        patientOptionsModal.forEach(option => {
-            option.addEventListener('click', function() {
-                selectPatientModal(this);
-            });
-        });
-
-        function selectPatientModal(option) {
-            const id = option.dataset.id;
-            const name = option.dataset.name;
-            const phone = option.dataset.phone;
-
-            selectedPatientIdModal.value = id;
-            patientSearchModal.value = '';
-            selectedPatientDisplayModal.textContent = `${name} - ${phone}`;
-            selectedPatientInfoModal.classList.remove('hidden');
-            patientDropdownModal.classList.add('hidden');
-        }
-
-        function clearPatientSelectionModal() {
-            selectedPatientIdModal.value = '';
-            patientSearchModal.value = '';
-            selectedPatientInfoModal.classList.add('hidden');
-            patientSearchModal.focus();
-        }
 
         // Modal functions
         function showAddFollowupModal() {
             document.getElementById('addFollowupModal').classList.remove('hidden');
-            setTimeout(() => patientSearchModal?.focus(), 100);
+            followupSearch.input.focus();
         }
 
         function hideAddFollowupModal() {
             document.getElementById('addFollowupModal').classList.add('hidden');
-            clearPatientSelectionModal();
+            followupPatient.value = '';
+            followupSearch.sync();
         }
 
         function showRescheduleModal(followupId, currentDate) {
@@ -695,13 +617,6 @@ try {
                 form.submit();
             }
         }
-
-        // Hide dropdown when clicking outside
-        document.addEventListener('click', function(e) {
-            if (!e.target.closest('#patient_search_modal') && !e.target.closest('#patient_dropdown_modal')) {
-                patientDropdownModal?.classList.add('hidden');
-            }
-        });
 
         // Close modals when clicking outside
         window.onclick = function(event) {

@@ -17,6 +17,9 @@ $error_message = '';
 
 // إضافة مريض جديد
 if ($_POST && $action === 'add') {
+    $error_message = normalizePatientPhones($_POST);
+}
+if ($_POST && $action === 'add' && !$error_message) {
     try {
         $pdo->beginTransaction();
 
@@ -171,7 +174,7 @@ function createBirthdayFollowup($pdo, $patient_id, $followup_date) {
 }
 
 // البحث والفلترة
-$search = $_GET['search'] ?? '';
+$search = trim($_GET['search'] ?? '');
 $filter = $_GET['filter'] ?? '';
 $page = max(1, intval($_GET['page'] ?? 1));
 $per_page = 20;
@@ -182,9 +185,7 @@ $where_conditions = ["p.status != 'deleted'"];
 $params = [];
 
 if ($search) {
-    $where_conditions[] = "(p.name LIKE ? OR p.phone LIKE ?)";
-    $params[] = "%$search%";
-    $params[] = "%$search%";
+    $where_conditions[] = searchCondition($search, ['p.name', 'p.phone'], $params);
 }
 
 if ($filter === 'new') {
@@ -349,9 +350,10 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
 
                             <div>
                                 <label for="pfPhone" class="edsm-label">رقم الهاتف <span class="edsm-req">*</span></label>
-                                <input type="tel" name="phone" id="pfPhone" required pattern="09[0-9]{8}" inputmode="numeric" autocomplete="off"
+                                <input type="tel" name="phone" id="pfPhone" required maxlength="25" inputmode="tel" autocomplete="off"
                                        class="edsm-field edsm-ltr edsm-num" value="<?= $old('phone') ?>" placeholder="09xxxxxxxx">
                                 <p class="edsm-field-error" id="pfPhoneError" hidden></p>
+                                <p class="edsm-hint">محلي 09xxxxxxxx، أو أجنبي مع رمز الدولة مثل <span class="edsm-phone">+49 151 23456789</span></p>
                             </div>
 
                             <div>
@@ -398,8 +400,9 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
                         <div class="edsm-form-grid">
                             <div>
                                 <label for="pfEmergency" class="edsm-label">هاتف الطوارئ</label>
-                                <input type="tel" name="emergency_contact" id="pfEmergency" inputmode="numeric" autocomplete="off"
+                                <input type="tel" name="emergency_contact" id="pfEmergency" maxlength="25" inputmode="tel" autocomplete="off"
                                        class="edsm-field edsm-ltr edsm-num" value="<?= $old('emergency_contact') ?>" placeholder="رقم هاتف أحد الأقارب">
+                                <p class="edsm-field-error" id="pfEmergencyError" hidden></p>
                             </div>
 
                             <div>
@@ -420,7 +423,7 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
                         </div>
 
                         <label for="pfHistory" class="edsm-label">التاريخ المرضي <span class="font-normal text-gray-500">(أمراض مزمنة - الأدوية - الحساسية - عمليات جراحية سابقة)</span></label>
-                        <div class="edsm-quick-dates mb-2" id="pfHistoryChips">
+                        <div class="edsm-quick-dates mb-2" data-chips-for="pfHistory">
                             <span>إضافة سريعة:</span>
                             <?php foreach (['سكري', 'ارتفاع ضغط الدم', 'أمراض القلب', 'ربو', 'مميّعات الدم', 'حساسية البنسلين', 'حمل'] as $condition): ?>
                                 <button type="button" data-term="<?= $condition ?>"><?= $condition ?></button>
@@ -448,19 +451,19 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
                             <span data-avatar="male" hidden><?= patientAvatarSvg('male', 'pfAvatarMale') ?></span>
                             <span data-avatar="female" hidden><?= patientAvatarSvg('female', 'pfAvatarFemale') ?></span>
                         </div>
-                        <h2 class="edsm-pinfo-name" id="pvName">اسم المريض</h2>
+                        <h2 class="edsm-pinfo-name" data-preview="name" data-empty="اسم المريض">اسم المريض</h2>
 
                         <dl class="edsm-pinfo-list">
-                            <div><dt>العمر:</dt><dd id="pvAge">—</dd></div>
-                            <div><dt>تاريخ الولادة:</dt><dd id="pvDob" class="edsm-num">—</dd></div>
-                            <div><dt>الجنس:</dt><dd id="pvGender">—</dd></div>
+                            <div><dt>العمر:</dt><dd data-preview="age" data-empty="—">—</dd></div>
+                            <div><dt>تاريخ الولادة:</dt><dd data-preview="date_of_birth" data-empty="—" class="edsm-num">—</dd></div>
+                            <div><dt>الجنس:</dt><dd data-preview="gender" data-empty="—">—</dd></div>
                         </dl>
 
                         <ul class="edsm-pinfo-contact">
-                            <li><i class="fas fa-phone-alt"></i><span id="pvPhone" class="edsm-num" dir="ltr">—</span></li>
-                            <li class="is-alert" id="pvEmergencyRow" hidden><i class="fas fa-phone-volume"></i><span>طوارئ: <span id="pvEmergency" class="edsm-num" dir="ltr"></span></span></li>
-                            <li id="pvAddressRow" hidden><i class="fas fa-map-marker-alt"></i><span id="pvAddress"></span></li>
-                            <li class="is-alert" id="pvHistoryRow" hidden><i class="fas fa-notes-medical"></i><span id="pvHistory"></span></li>
+                            <li><i class="fas fa-phone-alt"></i><span data-preview="phone" data-empty="—" class="edsm-num" dir="ltr">—</span></li>
+                            <li class="is-alert" data-preview-row hidden><i class="fas fa-phone-volume"></i><span>طوارئ: <span data-preview="emergency_contact" class="edsm-num" dir="ltr"></span></span></li>
+                            <li data-preview-row hidden><i class="fas fa-map-marker-alt"></i><span data-preview="address"></span></li>
+                            <li class="is-alert" data-preview-row hidden><i class="fas fa-notes-medical"></i><span data-preview="medical_history"></span></li>
                         </ul>
 
                         <div class="edsm-booking-summary mt-4" id="pvBirthday">
@@ -563,13 +566,13 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
                     <form method="GET" class="flex-1">
                         <div class="relative">
                             <input type="text" 
-                                   name="search" 
+                                   name="search" data-live-search autofocus
                                    value="<?= htmlspecialchars($search) ?>"
                                    placeholder="البحث بالاسم أو رقم الهاتف..." 
-                                   class="w-full pl-10 pr-4 py-2 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
-                            <div class="absolute inset-y-0 right-0 pr-3 flex items-center">
-                                <i class="fas fa-search text-gray-400"></i>
-                            </div>
+                                   class="w-full pr-10 pl-4 py-2 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
+                            <button type="submit" title="بحث" aria-label="بحث" class="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-green-600 transition">
+                                <i class="fas fa-search"></i>
+                            </button>
                             <?php if ($filter): ?>
                                 <input type="hidden" name="filter" value="<?= htmlspecialchars($filter) ?>">
                             <?php endif; ?>
@@ -589,7 +592,7 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
         </div>
 
         <!-- Patients List -->
-        <div class="bg-white rounded-lg shadow-lg overflow-hidden fade-in">
+        <div class="bg-white rounded-lg shadow-lg overflow-hidden fade-in" data-live-region="list">
             <div class="px-6 py-4 border-b border-gray-200">
                 <div class="flex justify-between items-center">
                     <h3 class="text-xl font-bold text-gray-800">
@@ -635,7 +638,7 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
                                         </div>
                                         <div>
                                             <h4 class="text-lg font-semibold text-gray-900">
-                                                <?= htmlspecialchars($patient['name']) ?>
+                                                <span data-hl><?= htmlspecialchars($patient['name']) ?></span>
                                                 <?php if ($is_new): ?>
                                                     <span class="bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded-full mr-2">جديد</span>
                                                 <?php endif; ?>
@@ -645,7 +648,7 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
                                             </h4>
                                             <div class="flex items-center text-sm text-gray-600 mt-1">
                                                 <i class="fas fa-phone ml-1"></i>
-                                                <a href="tel:<?= $patient['phone'] ?>" class="text-green-600 hover:text-green-800 ml-4">
+                                                <a href="tel:<?= $patient['phone'] ?>" class="text-green-600 hover:text-green-800 ml-4" data-hl>
                                                     <?= $patient['phone'] ?>
                                                 </a>
                                                 <i class="fas fa-birthday-cake ml-1"></i>
@@ -725,6 +728,7 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
         </div>
 
         <!-- Pagination -->
+        <div data-live-region="pages">
         <?php if ($total_pages > 1): ?>
             <div class="mt-8 flex justify-center fade-in">
                 <nav class="flex items-center space-x-2 space-x-reverse">
@@ -757,69 +761,50 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
                 </nav>
             </div>
         <?php endif; ?>
+        </div>
         <?php endif; /* $action === 'add' */ ?>
     </div>
 
-    <script>
-        // أرقام الهاتف: أرقام فقط وبحد أقصى 10
-        document.querySelectorAll('input[type="tel"]').forEach(input => {
-            input.addEventListener('input', function() {
-                this.value = this.value.replace(/\D/g, '').slice(0, 10);
-            });
-        });
-    </script>
-
     <?php if ($action === 'add'): ?>
+    <script src="../assets/js/patient-form.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-form.js') ?>"></script>
     <script>
         (function () {
             const form = document.getElementById('patientForm');
             const nameInput = document.getElementById('pfName');
             const phoneInput = document.getElementById('pfPhone');
+            const emergencyInput = document.getElementById('pfEmergency');
             const dobInput = document.getElementById('dateOfBirth');
             const ageInput = document.getElementById('ageInput');
-            const emergencyInput = document.getElementById('pfEmergency');
-            const addressInput = document.getElementById('pfAddress');
-            const historyInput = document.getElementById('pfHistory');
             const genderGroup = document.getElementById('pfGender');
-            const genderInputs = form.querySelectorAll('input[name="gender"]');
+            const { parseDate, formatDate, ageFromBirthDate, nextBirthday } = PatientForm;
 
             // التحقق يتم هنا برسائل تحت الحقول؛ بدون JavaScript يبقى تحقق المتصفح
             form.noValidate = true;
 
-            function formatDate(date) {
-                try {
-                    return date.toLocaleDateString('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
-                } catch (e) {
-                    return date.toISOString().slice(0, 10);
+            // متابعة عيد الميلاد: نفس حساب الخادم (هذا العام، أو العام القادم إن مرّ أو كان اليوم)
+            function updateBirthday() {
+                const box = document.getElementById('pvBirthday');
+                const text = box.querySelector('span');
+                box.classList.remove('is-ready', 'is-warning');
+                if (!dobInput.value) {
+                    text.textContent = 'أدخل تاريخ الميلاد لإنشاء متابعة سنوية للفحص الوقائي';
+                    return;
+                }
+                const next = formatDate(nextBirthday(parseDate(dobInput.value), false));
+                if (dobInput.dataset.auto === '1') {
+                    box.classList.add('is-warning');
+                    text.textContent = 'تاريخ الميلاد مُقدَّر من العمر، فستكون المتابعة في ' + next + '. أدخل التاريخ الصحيح لتكون في موعدها.';
+                } else {
+                    box.classList.add('is-ready');
+                    text.textContent = 'ستُنشأ متابعة عيد الميلاد السنوية في ' + next;
                 }
             }
 
-            function parseDate(value) {
-                const [y, m, d] = value.split('-').map(Number);
-                return new Date(y, m - 1, d);
-            }
-
-            function ageLabel(years) {
-                if (years === 1) return 'عام واحد';
-                if (years === 2) return 'عامان';
-                if (years >= 3 && years <= 10) return years + ' أعوام';
-                return years + ' عاماً';
-            }
-
-            function ageFromBirthDate(birthDate) {
-                const today = new Date();
-                let age = today.getFullYear() - birthDate.getFullYear();
-                const monthDiff = today.getMonth() - birthDate.getMonth();
-                if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
-                    age--;
-                }
-                return age;
-            }
-
-            function selectedGender() {
-                const checked = form.querySelector('input[name="gender"]:checked');
-                return checked ? checked.value : '';
-            }
+            const pf = PatientForm.init(form, {
+                // التاريخ المُقدَّر من العمر لا يُعرض في المعاينة
+                formatters: { date_of_birth: v => (v && dobInput.dataset.auto !== '1' ? formatDate(parseDate(v)) : '') },
+                onUpdate: updateBirthday,
+            });
 
             // ---------- العمر ⇄ تاريخ الميلاد ----------
             dobInput.addEventListener('change', function () {
@@ -828,16 +813,11 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
                     const age = ageFromBirthDate(parseDate(this.value));
                     if (age >= 0 && age <= 150) ageInput.value = age || '';
                 }
-                clearError(this);
-                updatePreview();
             });
 
             // عند إدخال العمر فقط يُقدَّر تاريخ الميلاد (1 كانون الثاني) ويُحدَّث مع كل تعديل
             ageInput.addEventListener('input', function () {
-                if (dobInput.value && dobInput.dataset.auto !== '1') {
-                    updatePreview();
-                    return;
-                }
+                if (dobInput.value && dobInput.dataset.auto !== '1') return;
                 const age = parseInt(this.value, 10);
                 if (age > 0 && age <= 150) {
                     dobInput.value = (new Date().getFullYear() - age) + '-01-01';
@@ -846,131 +826,39 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
                     dobInput.value = '';
                     delete dobInput.dataset.auto;
                 }
-                clearError(this);
-                updatePreview();
             });
-
-            // ---------- إضافة سريعة للتاريخ المرضي ----------
-            const chips = document.querySelectorAll('#pfHistoryChips button');
-
-            function syncChips() {
-                chips.forEach(chip => chip.classList.toggle('is-on', historyInput.value.includes(chip.dataset.term)));
-            }
-
-            chips.forEach(chip => {
-                chip.addEventListener('click', function () {
-                    const term = this.dataset.term;
-                    const current = historyInput.value.trim();
-                    if (!current.includes(term)) {
-                        historyInput.value = current ? current.replace(/[،,\s]+$/, '') + '، ' + term : term;
-                    }
-                    historyInput.focus();
-                    syncChips();
-                    updatePreview();
-                });
-            });
-
-            // ---------- معاينة الملف ----------
-            const avatars = document.querySelectorAll('.edsm-pf-avatar [data-avatar]');
-
-            function setText(id, value, fallback) {
-                document.getElementById(id).textContent = value || fallback;
-            }
-
-            function setRow(rowId, textId, value) {
-                document.getElementById(rowId).hidden = !value;
-                document.getElementById(textId).textContent = value;
-            }
-
-            function updatePreview() {
-                const gender = selectedGender();
-                const age = parseInt(ageInput.value, 10);
-
-                setText('pvName', nameInput.value.trim(), 'اسم المريض');
-                document.getElementById('pvName').classList.toggle('is-empty', !nameInput.value.trim());
-                setText('pvPhone', phoneInput.value.trim(), '—');
-                setText('pvGender', gender === 'male' ? 'ذكر' : gender === 'female' ? 'أنثى' : '', '—');
-                setText('pvAge', age > 0 ? ageLabel(age) : '', '—');
-                setText('pvDob', dobInput.value && dobInput.dataset.auto !== '1' ? formatDate(parseDate(dobInput.value)) : '', '—');
-                setRow('pvEmergencyRow', 'pvEmergency', emergencyInput.value.trim());
-                setRow('pvAddressRow', 'pvAddress', addressInput.value.trim());
-                setRow('pvHistoryRow', 'pvHistory', historyInput.value.trim());
-
-                avatars.forEach(el => { el.hidden = el.dataset.avatar !== gender; });
-
-                // متابعة عيد الميلاد: نفس حساب الخادم (هذا العام، أو العام القادم إن مرّ)
-                const box = document.getElementById('pvBirthday');
-                const text = box.querySelector('span');
-                box.classList.remove('is-ready', 'is-estimated');
-                if (!dobInput.value) {
-                    text.textContent = 'أدخل تاريخ الميلاد لإنشاء متابعة سنوية للفحص الوقائي';
-                    return;
-                }
-                const birth = parseDate(dobInput.value);
-                const today = new Date();
-                today.setHours(0, 0, 0, 0);
-                const next = new Date(today.getFullYear(), birth.getMonth(), birth.getDate());
-                if (next <= today) next.setFullYear(next.getFullYear() + 1);
-
-                if (dobInput.dataset.auto === '1') {
-                    box.classList.add('is-estimated');
-                    text.textContent = 'تاريخ الميلاد مُقدَّر من العمر، فستكون المتابعة في ' + formatDate(next) + '. أدخل التاريخ الصحيح لتكون في موعدها.';
-                } else {
-                    box.classList.add('is-ready');
-                    text.textContent = 'ستُنشأ متابعة عيد الميلاد السنوية في ' + formatDate(next);
-                }
-            }
-
-            [nameInput, phoneInput, emergencyInput, addressInput].forEach(input => {
-                input.addEventListener('input', () => { clearError(input); updatePreview(); });
-            });
-            historyInput.addEventListener('input', () => { syncChips(); updatePreview(); });
-            genderInputs.forEach(input => input.addEventListener('change', () => { clearError(genderGroup); updatePreview(); }));
 
             // ---------- التحقق ----------
-            function errorBox(el) {
-                return document.getElementById((el === genderGroup ? 'pfGender' : el.id) + 'Error');
-            }
-
-            function setError(el, message) {
-                el.classList.add('is-invalid');
-                const box = errorBox(el);
-                box.textContent = message;
-                box.hidden = false;
-            }
-
-            function clearError(el) {
-                el.classList.remove('is-invalid');
-                const box = errorBox(el);
-                if (box) box.hidden = true;
-            }
-
             form.addEventListener('submit', function (e) {
                 const invalid = [];
                 const phone = phoneInput.value.trim();
                 const age = ageInput.value;
 
                 if (!nameInput.value.trim()) {
-                    setError(nameInput, 'يرجى إدخال اسم المريض');
+                    pf.setError(nameInput, 'يرجى إدخال اسم المريض');
                     invalid.push(nameInput);
                 }
                 if (!phone) {
-                    setError(phoneInput, 'يرجى إدخال رقم الهاتف');
+                    pf.setError(phoneInput, 'يرجى إدخال رقم الهاتف');
                     invalid.push(phoneInput);
-                } else if (!/^09[0-9]{8}$/.test(phone)) {
-                    setError(phoneInput, 'رقم الهاتف يجب أن يبدأ بـ 09 ويتكون من 10 أرقام');
+                } else if (!PatientForm.normalizePhone(phone)) {
+                    pf.setError(phoneInput, PatientForm.PHONE_ERROR);
                     invalid.push(phoneInput);
                 }
-                if (!selectedGender()) {
-                    setError(genderGroup, 'يرجى اختيار الجنس');
-                    invalid.push(genderInputs[0]);
+                if (emergencyInput.value.trim() && !PatientForm.normalizePhone(emergencyInput.value)) {
+                    pf.setError(emergencyInput, 'رقم هاتف الطوارئ غير صالح');
+                    invalid.push(emergencyInput);
+                }
+                if (!pf.value('gender')) {
+                    pf.setError(genderGroup, 'يرجى اختيار الجنس');
+                    invalid.push(genderGroup.querySelector('input'));
                 }
                 if (dobInput.value && parseDate(dobInput.value) > new Date()) {
-                    setError(dobInput, 'تاريخ الميلاد لا يمكن أن يكون في المستقبل');
+                    pf.setError(dobInput, 'تاريخ الميلاد لا يمكن أن يكون في المستقبل');
                     invalid.push(dobInput);
                 }
                 if (age && (age < 1 || age > 150)) {
-                    setError(ageInput, 'العمر يجب أن يكون بين 1 و 150 سنة');
+                    pf.setError(ageInput, 'العمر يجب أن يكون بين 1 و 150 سنة');
                     invalid.push(ageInput);
                 }
 
@@ -985,26 +873,12 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
                 submit.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جارٍ الحفظ...';
             });
 
-            syncChips();
-            updatePreview();
             if (!nameInput.value) nameInput.focus();
         })();
     </script>
     <?php else: ?>
-    <script>
-        // البحث التلقائي أثناء الكتابة
-        const searchInput = document.querySelector('input[name="search"]');
-        let searchTimeout;
-
-        searchInput?.addEventListener('input', function() {
-            clearTimeout(searchTimeout);
-            searchTimeout = setTimeout(() => {
-                this.form.submit();
-            }, 1000);
-        });
-
-        searchInput?.focus();
-    </script>
+    <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
+    <script src="../assets/js/live-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/live-search.js') ?>"></script>
     <?php endif; ?>
 </body>
 </html>

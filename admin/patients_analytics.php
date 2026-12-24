@@ -161,14 +161,13 @@ try {
             p.registration_date,
             COUNT(DISTINCT t.id) as treatments_count,
             COUNT(DISTINCT a.id) as appointments_count,
-            COALESCE(SUM(t.cost), 0) as total_spent,
-            COALESCE(SUM(pay.amount), 0) as total_paid,
+            (SELECT COALESCE(SUM(tc.cost), 0) FROM treatments tc WHERE tc.patient_id = p.id) as total_spent,
+            (SELECT COALESCE(SUM(pay.amount), 0) FROM payments pay WHERE pay.patient_id = p.id) as total_paid,
             MAX(t.treatment_date) as last_treatment_date,
             MAX(a.appointment_date) as last_appointment_date
         FROM patients p
         LEFT JOIN treatments t ON p.id = t.patient_id
         LEFT JOIN appointments a ON p.id = a.patient_id
-        LEFT JOIN payments pay ON p.id = pay.patient_id
         WHERE {$where_clause}
         GROUP BY p.id, p.name, p.phone, p.age, p.gender, p.registration_date
         ORDER BY treatments_count DESC, total_spent DESC
@@ -210,11 +209,10 @@ try {
             p.gender,
             COUNT(DISTINCT t.id) as treatments_count,
             COALESCE(SUM(t.cost), 0) as total_spent,
-            COALESCE(SUM(pay.amount), 0) as total_paid,
-            (COALESCE(SUM(t.cost), 0) - COALESCE(SUM(pay.amount), 0)) as balance
+            (SELECT COALESCE(SUM(pay.amount), 0) FROM payments pay WHERE pay.patient_id = p.id) as total_paid,
+            (COALESCE(SUM(t.cost), 0) - (SELECT COALESCE(SUM(pay.amount), 0) FROM payments pay WHERE pay.patient_id = p.id)) as balance
         FROM patients p
         LEFT JOIN treatments t ON p.id = t.patient_id
-        LEFT JOIN payments pay ON p.id = pay.patient_id
         WHERE {$where_clause}
         GROUP BY p.id, p.name, p.phone, p.age, p.gender
         HAVING total_spent > 0
@@ -561,7 +559,7 @@ $chart_data = [
                                     </div>
                                     <div class="mr-3">
                                         <p class="text-sm font-medium text-gray-900"><?= htmlspecialchars($patient['name']) ?></p>
-                                        <p class="text-xs text-gray-500"><?= htmlspecialchars($patient['phone']) ?> • <?= $patient['age'] ?> سنة</p>
+                                        <p class="text-xs text-gray-500"><span class="edsm-phone"><?= htmlspecialchars($patient['phone']) ?></span> • <?= $patient['age'] ?> سنة</p>
                                     </div>
                                 </div>
                                 <div class="text-left">
@@ -630,7 +628,7 @@ $chart_data = [
                                     <td class="px-4 py-4 whitespace-nowrap">
                                         <div>
                                             <p class="text-sm font-medium text-gray-900"><?= htmlspecialchars($patient['patient_name']) ?></p>
-                                            <p class="text-xs text-gray-500"><?= htmlspecialchars($patient['phone']) ?></p>
+                                            <p class="text-xs text-gray-500"><span class="edsm-phone"><?= htmlspecialchars($patient['phone']) ?></span></p>
                                         </div>
                                     </td>
                                     <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900">

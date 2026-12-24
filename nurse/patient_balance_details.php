@@ -3,8 +3,8 @@ session_start();
 require_once '../config/database.php';
 require_once '../includes/functions.php';
 
-// التحقق من تسجيل الدخول ونوع المستخدم
-checkLogin(['nurse', 'doctor']);
+// الأرصدة والدفعات للطبيب فقط (غير متاحة لحساب السكرتيرة)
+checkLogin('doctor');
 
 // Set page variables for header
 $pageTitle = 'تفاصيل الرصيد';
@@ -42,25 +42,29 @@ try {
 
 // جلب تفاصيل العلاجات والدفعات
 try {
-    // جلب العلاجات مع إجمالي المدفوعات لكل علاج
+    // جلب العلاجات مع المدفوع من تكلفة كل علاج
     $stmt = $pdo->prepare("
-        SELECT t.*, 
-               COALESCE(SUM(pay.amount), 0) as total_paid,
-               (t.cost - COALESCE(SUM(pay.amount), 0)) as remaining_amount
+        SELECT t.*, COALESCE(tt.name_ar, t.treatment_type) AS type_name
         FROM treatments t
-        LEFT JOIN payments pay ON t.id = pay.treatment_id
+        LEFT JOIN treatment_types tt ON tt.code = t.treatment_type
         WHERE t.patient_id = ? AND t.cost IS NOT NULL AND t.cost > 0
-        GROUP BY t.id
         ORDER BY t.treatment_date DESC
     ");
     $stmt->execute([$patient_id]);
     $treatments = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $paid_amounts = treatmentPaidAmounts($patient_id);
+    foreach ($treatments as &$t) {
+        $t['total_paid'] = $paid_amounts[$t['id']];
+        $t['remaining_amount'] = $t['cost'] - $t['total_paid'];
+    }
+    unset($t);
     
     // جلب جميع الدفعات للمريض
     $stmt = $pdo->prepare("
-        SELECT pay.*, t.treatment_type, t.treatment_date, u.full_name as created_by_name
+        SELECT pay.*, COALESCE(tt.name_ar, t.treatment_type) AS type_name, t.treatment_date, u.full_name as created_by_name
         FROM payments pay
         LEFT JOIN treatments t ON pay.treatment_id = t.id
+        LEFT JOIN treatment_types tt ON tt.code = t.treatment_type
         LEFT JOIN users u ON pay.created_by = u.id
         WHERE pay.patient_id = ?
         ORDER BY pay.payment_date DESC
@@ -112,6 +116,13 @@ try {
             </div>
         <?php endif; ?>
 
+        <?php if (isset($_GET['updated'])): ?>
+            <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-6 fade-in no-print">
+                <i class="fas fa-check-circle ml-1"></i>
+                تم حفظ التعديلات بنجاح
+            </div>
+        <?php endif; ?>
+
         <?php if (!$patient): ?>
             <div class="bg-white rounded-lg shadow-lg p-16 text-center">
                 <i class="fas fa-user-times text-6xl text-gray-300 mb-6"></i>
@@ -147,7 +158,7 @@ try {
                 
                 <!-- Quick Actions -->
                 <div class="flex flex-col sm:flex-row gap-3">
-                    <a href="?action=add_payment&id=<?= $patient['id'] ?>" 
+                    <a href="patient_balance.php?action=add_payment&patient_id=<?= $patient['id'] ?>" 
                        class="bg-green-500 hover:bg-green-600 text-white px-6 py-3 rounded-lg transition flex items-center justify-center">
                         <i class="fas fa-plus ml-2"></i>
                         إضافة دفعة
@@ -225,7 +236,7 @@ try {
                             <div class="treatment-card border rounded-lg p-4 hover:shadow-md transition">
                                 <div class="flex justify-between items-start mb-3">
                                     <div class="flex-1">
-                                        <h5 class="font-semibold text-gray-800"><?= htmlspecialchars($treatment['treatment_type']) ?></h5>
+                                        <h5 class="font-semibold text-gray-800"><?= htmlspecialchars($treatment['type_name']) ?></h5>
                                         <p class="text-sm text-gray-600 mt-1">
                                             <i class="fas fa-calendar ml-1"></i>
                                             <?= date('d/m/Y', strtotime($treatment['treatment_date'])) ?>
@@ -267,10 +278,26 @@ try {
                                         <strong>التشخيص:</strong> <?= htmlspecialchars($treatment['diagnosis']) ?>
                                     </div>
                                 <?php endif; ?>
+
+                                <?php if ((string)($treatment['agreed_cost_note'] ?? '') !== ''): ?>
+                                    <div class="mt-3 p-2 bg-yellow-50 border border-yellow-200 rounded text-sm break-words">
+                                        <strong><i class="fas fa-handshake text-yellow-600 ml-1"></i>الكلفة المتفق عليها (إعادة التأهيل):</strong> <?= nl2br(htmlspecialchars($treatment['agreed_cost_note'])) ?>
+                                    </div>
+                                <?php endif; ?>
+                                
+                                <?php if ($_SESSION['user_role'] === 'doctor'): ?>
+                                    <div class="mt-3 no-print">
+                                        <a href="../doctor/treatments.php?action=edit&amp;id=<?= $treatment['id'] ?>&amp;back=balance"
+                                           class="w-full bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded text-sm transition text-center block">
+                                            <i class="fas fa-edit ml-1"></i>
+                                            تعديل العلاج والسعر
+                                        </a>
+                                    </div>
+                                <?php endif; ?>
                                 
                                 <?php if ($treatment['payment_status'] !== 'paid'): ?>
                                     <div class="mt-3">
-                                        <a href="?action=add_payment&id=<?= $patient['id'] ?>&treatment_id=<?= $treatment['id'] ?>" 
+                                        <a href="patient_balance.php?action=add_payment&patient_id=<?= $patient['id'] ?>&treatment_id=<?= $treatment['id'] ?>" 
                                            class="w-full bg-green-500 hover:bg-green-600 text-white py-2 px-4 rounded text-sm transition text-center block">
                                             <i class="fas fa-plus ml-1"></i>
                                             دفع لهذا العلاج
@@ -304,6 +331,7 @@ try {
                                     <th class="text-right py-2 px-3 font-medium text-gray-700">المبلغ</th>
                                     <th class="text-right py-2 px-3 font-medium text-gray-700">الطريقة</th>
                                     <th class="text-right py-2 px-3 font-medium text-gray-700">العلاج</th>
+                                    <th class="text-right py-2 px-3 font-medium text-gray-700 no-print">تعديل</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-200">
@@ -336,8 +364,8 @@ try {
                                             </span>
                                         </td>
                                         <td class="py-3 px-3">
-                                            <?php if ($payment['treatment_type']): ?>
-                                                <div class="text-sm text-gray-900"><?= htmlspecialchars($payment['treatment_type']) ?></div>
+                                            <?php if ($payment['type_name']): ?>
+                                                <div class="text-sm text-gray-900"><?= htmlspecialchars($payment['type_name']) ?></div>
                                                 <div class="text-xs text-gray-500">
                                                     <?= date('d/m/Y', strtotime($payment['treatment_date'])) ?>
                                                 </div>
@@ -345,10 +373,15 @@ try {
                                                 <span class="text-gray-500 text-xs">دفعة عامة</span>
                                             <?php endif; ?>
                                         </td>
+                                        <td class="py-3 px-3 no-print">
+                                            <?php if (canEditPayment($payment)): ?>
+                                                <a href="patient_balance.php?action=edit_payment&amp;payment_id=<?= $payment['id'] ?>" class="text-blue-600 hover:text-blue-800" title="تعديل الدفعة" aria-label="تعديل الدفعة"><i class="fas fa-edit"></i></a>
+                                            <?php endif; ?>
+                                        </td>
                                     </tr>
                                     <?php if ($payment['notes']): ?>
                                         <tr class="bg-gray-50">
-                                            <td colspan="4" class="py-2 px-3">
+                                            <td colspan="5" class="py-2 px-3">
                                                 <div class="text-xs text-gray-600">
                                                     <i class="fas fa-sticky-note ml-1"></i>
                                                     <strong>ملاحظات:</strong> <?= htmlspecialchars($payment['notes']) ?>
@@ -358,7 +391,7 @@ try {
                                     <?php endif; ?>
                                     <?php if ($payment['receipt_number']): ?>
                                         <tr class="bg-gray-50">
-                                            <td colspan="4" class="py-2 px-3">
+                                            <td colspan="5" class="py-2 px-3">
                                                 <div class="text-xs text-gray-600">
                                                     <i class="fas fa-receipt ml-1"></i>
                                                     <strong>رقم الإيصال:</strong> <?= htmlspecialchars($payment['receipt_number']) ?>
@@ -407,7 +440,7 @@ try {
                                         <i class="fas fa-phone ml-1"></i>
                                         اتصال للتذكير
                                     </a>
-                                    <a href="?action=add_payment&id=<?= $patient['id'] ?>" 
+                                    <a href="patient_balance.php?action=add_payment&patient_id=<?= $patient['id'] ?>" 
                                        class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm transition">
                                         <i class="fas fa-plus ml-1"></i>
                                         إضافة دفعة

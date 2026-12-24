@@ -89,8 +89,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $patient) {
 
     if ($form['phone'] === '') {
         $errors['phone'] = 'رقم الهاتف مطلوب';
-    } elseif (!preg_match('/^\+?[0-9\s\-]{6,20}$/', $form['phone'])) {
-        $errors['phone'] = 'رقم الهاتف غير صالح';
+    } elseif (($phone = normalizePhone($form['phone'])) === null) {
+        $errors['phone'] = PHONE_ERROR;
+    } else {
+        $form['phone'] = $phone;
     }
 
     if (!in_array($form['gender'], ['male', 'female'], true)) {
@@ -132,8 +134,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $patient) {
         $errors['email'] = 'البريد الإلكتروني طويل جداً';
     }
 
-    if ($form['emergency_contact'] !== '' && !preg_match('/^\+?[0-9\s\-]{6,20}$/', $form['emergency_contact'])) {
-        $errors['emergency_contact'] = 'رقم هاتف الطوارئ غير صالح';
+    if ($form['emergency_contact'] !== '') {
+        $emergency = normalizePhone($form['emergency_contact']);
+        if ($emergency === null) {
+            $errors['emergency_contact'] = 'رقم هاتف الطوارئ غير صالح';
+        } else {
+            $form['emergency_contact'] = $emergency;
+        }
     }
 
     if ($form['blood_type'] !== '' && !in_array($form['blood_type'], $blood_types, true)) {
@@ -223,26 +230,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $patient) {
     }
 }
 
-// Header configuration
+// Header configuration (بهوية EDSM مثل صفحة إضافة مريض)
 $pageTitle = 'تعديل بيانات المريض';
 $pageIcon = 'fas fa-user-edit';
 $pageSubtitle = $patient['name'] ?? '';
 $currentPage = 'patients';
+if ($patient) {
+    $file_number = str_pad($patient['id'], 6, '0', STR_PAD_LEFT);
+    $pageTitleHtml = 'تعديل بيانات المريض <span class="edsm-title-meta">(رقم الملف: <span class="edsm-num">' . $file_number . '</span>)</span>';
+    $breadcrumbs = [
+        ['title' => 'المرضى', 'url' => 'patients.php'],
+        ['title' => $patient['name'], 'url' => 'patient_profile.php?id=' . $patient_id],
+        ['title' => 'تعديل البيانات'],
+    ];
+    $pageHeadActions = '<div class="flex justify-end"><a href="patient_profile.php?id=' . $patient_id . '" class="edsm-btn edsm-btn-ghost edsm-btn-lg">'
+                     . '<i class="fas fa-arrow-right"></i> العودة لملف المريض</a></div>';
+}
+
+$history_terms = ['سكري', 'ارتفاع ضغط الدم', 'أمراض القلب', 'ربو', 'مميّعات الدم', 'حمل'];
+$allergy_terms = ['البنسلين', 'الأسبرين', 'المخدّر الموضعي', 'اللاتكس', 'اليود'];
 
 function fieldValue($form, $key) {
     return htmlspecialchars((string)($form[$key] ?? ''));
 }
 
+// رسالة الخطأ تحت الحقل (موجودة دائماً ليستخدمها التحقق في المتصفح)
 function fieldError($errors, $key) {
-    if (empty($errors[$key])) {
-        return '';
-    }
-    return '<p class="text-sm text-red-600 mt-1"><i class="fas fa-exclamation-circle ml-1"></i>' . htmlspecialchars($errors[$key]) . '</p>';
+    $message = $errors[$key] ?? '';
+    return '<p class="edsm-field-error" id="' . $key . 'Error"' . ($message === '' ? ' hidden' : '') . '>' . htmlspecialchars($message) . '</p>';
 }
 
-function inputClass($errors, $key) {
-    $border = empty($errors[$key]) ? 'border-gray-300' : 'border-red-500 bg-red-50';
-    return "w-full p-3 border $border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent";
+function invalidClass($errors, $key) {
+    return empty($errors[$key]) ? '' : ' is-invalid';
 }
 ?>
 
@@ -254,282 +273,349 @@ function inputClass($errors, $key) {
     <title><?= $pageTitle ?> - عيادة الأسنان</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-        .fade-in { animation: fadeIn 0.5s ease-in; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
-    </style>
 </head>
 <body class="bg-gray-50">
     <?php include 'includes/doctor_header.php'; ?>
 
-    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 fade-in">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <?php if (!$patient): ?>
-            <div class="bg-red-100 border border-red-300 text-red-700 px-4 py-3 rounded-lg">
-                <i class="fas fa-exclamation-triangle ml-2"></i>
-                <?= htmlspecialchars($error_message) ?>
+            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg">
+                <i class="fas fa-exclamation-triangle ml-1"></i> <?= htmlspecialchars($error_message) ?>
             </div>
         <?php else: ?>
 
-        <!-- Breadcrumb -->
-        <div class="flex items-center justify-between mb-6">
-            <div class="text-sm text-gray-600">
-                <a href="patients.php" class="hover:text-blue-600">المرضى</a>
-                <i class="fas fa-chevron-left mx-2 text-xs"></i>
-                <a href="patient_profile.php?id=<?= $patient_id ?>" class="hover:text-blue-600"><?= htmlspecialchars($patient['name']) ?></a>
-                <i class="fas fa-chevron-left mx-2 text-xs"></i>
-                <span class="text-gray-800 font-semibold">تعديل البيانات</span>
-            </div>
-            <a href="patient_profile.php?id=<?= $patient_id ?>" class="text-blue-600 hover:text-blue-800 text-sm font-medium">
-                <i class="fas fa-arrow-right ml-1"></i>
-                العودة لملف المريض
-            </a>
-        </div>
-
-        <!-- Patient summary -->
-        <div class="bg-gradient-to-r from-blue-600 to-purple-700 text-white rounded-lg shadow-lg p-6 mb-6 flex items-center justify-between">
-            <div class="flex items-center">
-                <div class="bg-white bg-opacity-20 p-4 rounded-full ml-4">
-                    <i class="fas fa-user-edit text-2xl text-white"></i>
-                </div>
-                <div>
-                    <h2 class="text-2xl font-bold"><?= htmlspecialchars($patient['name']) ?></h2>
-                    <p class="text-sm opacity-90">
-                        آخر تحديث: <?= $patient['updated_at'] ? date('d/m/Y H:i', strtotime($patient['updated_at'])) : '—' ?>
-                    </p>
-                </div>
-            </div>
-            <div class="text-left">
-                <div class="text-sm opacity-90">رقم الملف</div>
-                <div class="text-2xl font-bold"><?= str_pad($patient['id'], 6, '0', STR_PAD_LEFT) ?></div>
-            </div>
-        </div>
-
-        <?php if ($error_message): ?>
-            <div class="bg-red-100 border border-red-300 text-red-700 px-4 py-3 rounded-lg mb-6">
-                <i class="fas fa-exclamation-triangle ml-2"></i>
-                <?= htmlspecialchars($error_message) ?>
+        <?php if ($error_message || $errors): ?>
+            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg mb-5 fade-in">
+                <i class="fas fa-exclamation-triangle ml-1"></i>
+                <?= htmlspecialchars($error_message ?: ($errors['general'] ?? 'يرجى تصحيح الحقول المشار إليها أدناه')) ?>
             </div>
         <?php endif; ?>
 
-        <?php if ($errors): ?>
-            <div class="bg-red-100 border border-red-300 text-red-700 px-4 py-3 rounded-lg mb-6">
-                <i class="fas fa-exclamation-triangle ml-2"></i>
-                <?= htmlspecialchars($errors['general'] ?? 'يرجى تصحيح الحقول المشار إليها أدناه') ?>
-            </div>
-        <?php endif; ?>
-
-        <form method="POST" id="patientEditForm" class="space-y-6" novalidate>
+        <form method="POST" id="patientEditForm" novalidate data-original-dob="<?= htmlspecialchars((string)($patient['date_of_birth'] ?? '')) ?>">
             <input type="hidden" name="token" value="<?= htmlspecialchars($_SESSION['patient_edit_token']) ?>">
 
-            <!-- Basic Information -->
-            <div class="bg-white rounded-lg shadow-lg p-6">
-                <h3 class="text-xl font-bold text-gray-800 mb-6 flex items-center">
-                    <i class="fas fa-user text-blue-600 ml-2"></i>
-                    المعلومات الأساسية
-                </h3>
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+                <!-- النموذج -->
+                <div class="edsm-card is-flush lg:col-span-2 fade-in">
+                    <section class="edsm-form-sec">
+                        <div class="edsm-form-sec-head">
+                            <span class="edsm-avatar-soft"><i class="fas fa-id-card"></i></span>
+                            <div>
+                                <h3>المعلومات الأساسية</h3>
+                                <p>الحقول المعلّمة بـ <span class="edsm-req">*</span> مطلوبة</p>
+                            </div>
+                        </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div class="md:col-span-2">
-                        <label for="name" class="block text-gray-700 font-semibold mb-2">الاسم الكامل *</label>
-                        <input type="text" name="name" id="name" required maxlength="100"
-                               value="<?= fieldValue($form, 'name') ?>"
-                               class="<?= inputClass($errors, 'name') ?>">
-                        <?= fieldError($errors, 'name') ?>
-                    </div>
+                        <div class="edsm-form-grid">
+                            <div class="is-wide">
+                                <label for="name" class="edsm-label">الاسم الكامل <span class="edsm-req">*</span></label>
+                                <input type="text" name="name" id="name" required maxlength="100" autocomplete="off"
+                                       class="edsm-field<?= invalidClass($errors, 'name') ?>" value="<?= fieldValue($form, 'name') ?>">
+                                <?= fieldError($errors, 'name') ?>
+                            </div>
 
-                    <div>
-                        <label for="phone" class="block text-gray-700 font-semibold mb-2">رقم الهاتف *</label>
-                        <input type="tel" name="phone" id="phone" required maxlength="20" dir="ltr"
-                               value="<?= fieldValue($form, 'phone') ?>" placeholder="09xxxxxxxx"
-                               class="<?= inputClass($errors, 'phone') ?> text-right">
-                        <?= fieldError($errors, 'phone') ?>
-                    </div>
+                            <div>
+                                <label for="phone" class="edsm-label">رقم الهاتف <span class="edsm-req">*</span></label>
+                                <input type="tel" name="phone" id="phone" required maxlength="25" inputmode="tel" autocomplete="off"
+                                       class="edsm-field edsm-ltr edsm-num<?= invalidClass($errors, 'phone') ?>" value="<?= fieldValue($form, 'phone') ?>" placeholder="09xxxxxxxx">
+                                <?= fieldError($errors, 'phone') ?>
+                                <p class="edsm-hint">محلي 09xxxxxxxx، أو أجنبي مع رمز الدولة مثل <span class="edsm-phone">+49 151 23456789</span></p>
+                            </div>
 
-                    <div>
-                        <label for="gender" class="block text-gray-700 font-semibold mb-2">الجنس *</label>
-                        <select name="gender" id="gender" required class="<?= inputClass($errors, 'gender') ?>">
-                            <option value="">اختر الجنس</option>
-                            <option value="male" <?= ($form['gender'] ?? '') === 'male' ? 'selected' : '' ?>>ذكر</option>
-                            <option value="female" <?= ($form['gender'] ?? '') === 'female' ? 'selected' : '' ?>>أنثى</option>
-                        </select>
-                        <?= fieldError($errors, 'gender') ?>
-                    </div>
+                            <div>
+                                <span class="edsm-label" id="genderLabel">الجنس <span class="edsm-req">*</span></span>
+                                <div class="edsm-seg<?= invalidClass($errors, 'gender') ?>" id="gender" role="radiogroup" aria-labelledby="genderLabel">
+                                    <label>
+                                        <input type="radio" name="gender" value="male" required <?= ($form['gender'] ?? '') === 'male' ? 'checked' : '' ?>>
+                                        <span><i class="fas fa-mars"></i> ذكر</span>
+                                    </label>
+                                    <label>
+                                        <input type="radio" name="gender" value="female" <?= ($form['gender'] ?? '') === 'female' ? 'checked' : '' ?>>
+                                        <span><i class="fas fa-venus"></i> أنثى</span>
+                                    </label>
+                                </div>
+                                <?= fieldError($errors, 'gender') ?>
+                            </div>
 
-                    <div>
-                        <label for="dateOfBirth" class="block text-gray-700 font-semibold mb-2">تاريخ الميلاد</label>
-                        <input type="date" name="date_of_birth" id="dateOfBirth" max="<?= date('Y-m-d') ?>"
-                               value="<?= fieldValue($form, 'date_of_birth') ?>"
-                               class="<?= inputClass($errors, 'date_of_birth') ?>">
-                        <?= fieldError($errors, 'date_of_birth') ?>
-                        <p class="text-xs text-gray-500 mt-1">عند إدخاله يُحسب العمر تلقائياً وتُحدَّث متابعة عيد الميلاد</p>
-                    </div>
+                            <div>
+                                <label for="date_of_birth" class="edsm-label">تاريخ الميلاد</label>
+                                <input type="date" name="date_of_birth" id="date_of_birth" max="<?= date('Y-m-d') ?>"
+                                       class="edsm-field edsm-num<?= invalidClass($errors, 'date_of_birth') ?>" value="<?= fieldValue($form, 'date_of_birth') ?>">
+                                <?= fieldError($errors, 'date_of_birth') ?>
+                            </div>
 
-                    <div>
-                        <label for="age" class="block text-gray-700 font-semibold mb-2">العمر</label>
-                        <input type="number" name="age" id="age" min="0" max="150"
-                               value="<?= fieldValue($form, 'age') ?>" placeholder="العمر بالسنوات"
-                               class="<?= inputClass($errors, 'age') ?>">
-                        <?= fieldError($errors, 'age') ?>
-                    </div>
+                            <div>
+                                <label for="age" class="edsm-label">العمر</label>
+                                <input type="number" name="age" id="age" min="0" max="150" inputmode="numeric"
+                                       class="edsm-field edsm-num<?= invalidClass($errors, 'age') ?>" value="<?= fieldValue($form, 'age') ?>" placeholder="بالسنوات">
+                                <?= fieldError($errors, 'age') ?>
+                                <p class="edsm-hint">يُحسب تلقائياً من تاريخ الميلاد عند إدخاله</p>
+                            </div>
+                        </div>
+                    </section>
 
-                    <div>
-                        <label for="status" class="block text-gray-700 font-semibold mb-2">حالة الملف</label>
-                        <select name="status" id="status" class="<?= inputClass($errors, 'status') ?>">
-                            <option value="active" <?= ($form['status'] ?? '') === 'active' ? 'selected' : '' ?>>نشط</option>
-                            <option value="inactive" <?= ($form['status'] ?? '') === 'inactive' ? 'selected' : '' ?>>غير نشط</option>
-                        </select>
-                        <?= fieldError($errors, 'status') ?>
-                    </div>
-                </div>
-            </div>
+                    <section class="edsm-form-sec">
+                        <div class="edsm-form-sec-head">
+                            <span class="edsm-avatar-soft is-teal"><i class="fas fa-address-book"></i></span>
+                            <div>
+                                <h3>معلومات التواصل</h3>
+                                <p>للوصول إلى المريض أو أحد أقاربه عند الحاجة</p>
+                            </div>
+                        </div>
 
-            <!-- Contact Information -->
-            <div class="bg-white rounded-lg shadow-lg p-6">
-                <h3 class="text-xl font-bold text-gray-800 mb-6 flex items-center">
-                    <i class="fas fa-address-book text-green-600 ml-2"></i>
-                    معلومات الاتصال
-                </h3>
+                        <div class="edsm-form-grid">
+                            <div>
+                                <label for="emergency_contact" class="edsm-label">هاتف الطوارئ</label>
+                                <input type="tel" name="emergency_contact" id="emergency_contact" maxlength="25" inputmode="tel" autocomplete="off"
+                                       class="edsm-field edsm-ltr edsm-num<?= invalidClass($errors, 'emergency_contact') ?>" value="<?= fieldValue($form, 'emergency_contact') ?>" placeholder="رقم هاتف أحد الأقارب">
+                                <?= fieldError($errors, 'emergency_contact') ?>
+                            </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div>
-                        <label for="email" class="block text-gray-700 font-semibold mb-2">البريد الإلكتروني</label>
-                        <input type="email" name="email" id="email" maxlength="100" dir="ltr"
-                               value="<?= fieldValue($form, 'email') ?>" placeholder="example@email.com"
-                               class="<?= inputClass($errors, 'email') ?> text-right">
-                        <?= fieldError($errors, 'email') ?>
-                    </div>
+                            <div>
+                                <label for="email" class="edsm-label">البريد الإلكتروني</label>
+                                <input type="email" name="email" id="email" maxlength="100" autocomplete="off"
+                                       class="edsm-field edsm-ltr<?= invalidClass($errors, 'email') ?>" value="<?= fieldValue($form, 'email') ?>" placeholder="example@email.com">
+                                <?= fieldError($errors, 'email') ?>
+                            </div>
 
-                    <div>
-                        <label for="emergency_contact" class="block text-gray-700 font-semibold mb-2">هاتف الطوارئ</label>
-                        <input type="tel" name="emergency_contact" id="emergency_contact" maxlength="20" dir="ltr"
-                               value="<?= fieldValue($form, 'emergency_contact') ?>" placeholder="رقم هاتف أحد الأقارب"
-                               class="<?= inputClass($errors, 'emergency_contact') ?> text-right">
-                        <?= fieldError($errors, 'emergency_contact') ?>
-                    </div>
+                            <div class="is-wide">
+                                <label for="address" class="edsm-label">العنوان</label>
+                                <input type="text" name="address" id="address" class="edsm-field"
+                                       value="<?= fieldValue($form, 'address') ?>" placeholder="المدينة، الحي، الشارع...">
+                            </div>
+                        </div>
+                    </section>
 
-                    <div class="md:col-span-2">
-                        <label for="address" class="block text-gray-700 font-semibold mb-2">العنوان</label>
-                        <textarea name="address" id="address" rows="2"
-                                  class="<?= inputClass($errors, 'address') ?>"
-                                  placeholder="العنوان الكامل"><?= fieldValue($form, 'address') ?></textarea>
-                    </div>
-                </div>
-            </div>
+                    <section class="edsm-form-sec" id="medical">
+                        <div class="edsm-form-sec-head">
+                            <span class="edsm-avatar-soft is-red"><i class="fas fa-notes-medical"></i></span>
+                            <div>
+                                <h3>المعلومات الطبية</h3>
+                                <p>تظهر للطبيب في ملف المريض قبل بدء أي علاج</p>
+                            </div>
+                        </div>
 
-            <!-- Medical Information -->
-            <div class="bg-white rounded-lg shadow-lg p-6">
-                <h3 class="text-xl font-bold text-gray-800 mb-6 flex items-center">
-                    <i class="fas fa-heartbeat text-red-600 ml-2"></i>
-                    المعلومات الطبية
-                </h3>
-
-                <div class="space-y-6">
-                    <div class="md:w-1/2">
-                        <label for="blood_type" class="block text-gray-700 font-semibold mb-2">فصيلة الدم</label>
-                        <select name="blood_type" id="blood_type" class="<?= inputClass($errors, 'blood_type') ?>">
-                            <option value="">غير محدد</option>
+                        <span class="edsm-label" id="bloodTypeLabel">فصيلة الدم</span>
+                        <div class="edsm-seg is-wrap<?= invalidClass($errors, 'blood_type') ?>" id="blood_type" role="radiogroup" aria-labelledby="bloodTypeLabel">
+                            <label>
+                                <input type="radio" name="blood_type" value="" <?= ($form['blood_type'] ?? '') === '' ? 'checked' : '' ?>>
+                                <span>غير محدد</span>
+                            </label>
                             <?php foreach ($blood_types as $type): ?>
-                                <option value="<?= $type ?>" <?= ($form['blood_type'] ?? '') === $type ? 'selected' : '' ?>><?= $type ?></option>
+                                <label>
+                                    <input type="radio" name="blood_type" value="<?= $type ?>" <?= ($form['blood_type'] ?? '') === $type ? 'checked' : '' ?>>
+                                    <span class="edsm-num" dir="ltr"><?= $type ?></span>
+                                </label>
                             <?php endforeach; ?>
-                        </select>
+                        </div>
                         <?= fieldError($errors, 'blood_type') ?>
-                    </div>
 
-                    <div>
-                        <label for="medical_history" class="block text-gray-700 font-semibold mb-2">التاريخ المرضي</label>
-                        <textarea name="medical_history" id="medical_history" rows="4"
-                                  class="<?= inputClass($errors, 'medical_history') ?>"
-                                  placeholder="أمراض مزمنة، أدوية، عمليات جراحية سابقة..."><?= fieldValue($form, 'medical_history') ?></textarea>
-                    </div>
+                        <label for="medical_history" class="edsm-label mt-5">التاريخ المرضي <span class="font-normal text-gray-500">(أمراض مزمنة - الأدوية - عمليات جراحية سابقة)</span></label>
+                        <div class="edsm-quick-dates mb-2" data-chips-for="medical_history">
+                            <span>إضافة سريعة:</span>
+                            <?php foreach ($history_terms as $term): ?>
+                                <button type="button" data-term="<?= $term ?>"><?= $term ?></button>
+                            <?php endforeach; ?>
+                        </div>
+                        <textarea name="medical_history" id="medical_history" rows="4" class="edsm-field"
+                                  placeholder="اكتب أي أمراض مزمنة أو أدوية أو عمليات سابقة... اتركه فارغاً إن لم يوجد"><?= fieldValue($form, 'medical_history') ?></textarea>
 
-                    <div>
-                        <label for="allergies" class="block text-red-700 font-semibold mb-2">
-                            <i class="fas fa-exclamation-triangle ml-1"></i>
-                            الحساسية
-                        </label>
-                        <textarea name="allergies" id="allergies" rows="2"
-                                  class="<?= inputClass($errors, 'allergies') ?>"
+                        <label for="allergies" class="edsm-label is-alert mt-5"><i class="fas fa-exclamation-triangle"></i> الحساسية</label>
+                        <div class="edsm-quick-dates mb-2" data-chips-for="allergies">
+                            <span>إضافة سريعة:</span>
+                            <?php foreach ($allergy_terms as $term): ?>
+                                <button type="button" data-term="<?= $term ?>"><?= $term ?></button>
+                            <?php endforeach; ?>
+                        </div>
+                        <textarea name="allergies" id="allergies" rows="2" class="edsm-field"
                                   placeholder="حساسية من أدوية أو مواد (مثل البنسلين، اللاتكس...)"><?= fieldValue($form, 'allergies') ?></textarea>
+                    </section>
+
+                    <div class="edsm-form-foot">
+                        <button type="submit" id="saveButton" class="edsm-btn edsm-btn-navy edsm-btn-lg">
+                            <i class="fas fa-save"></i> حفظ التعديلات
+                        </button>
+                        <a href="patient_profile.php?id=<?= $patient_id ?>" class="edsm-btn edsm-btn-sky edsm-btn-lg">إلغاء</a>
                     </div>
                 </div>
-            </div>
 
-            <!-- Actions -->
-            <div class="flex flex-col sm:flex-row gap-4">
-                <button type="submit" id="saveButton"
-                        class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center shadow-md">
-                    <i class="fas fa-save ml-2"></i>
-                    حفظ التعديلات
-                </button>
-                <a href="patient_profile.php?id=<?= $patient_id ?>"
-                   class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold py-3 px-4 rounded-lg transition duration-200 text-center">
-                    إلغاء
-                </a>
+                <!-- الشريط الجانبي: معاينة الملف + بيانات الملف (على الجوال: بيانات الملف أولاً) -->
+                <aside class="edsm-side-sticky space-y-6 order-first lg:order-none">
+                    <section class="edsm-card edsm-pinfo edsm-pf-preview hidden lg:block fade-in" aria-label="معاينة ملف المريض">
+                        <span class="edsm-chip edsm-pf-preview-tag"><i class="far fa-eye"></i> معاينة الملف</span>
+                        <div class="edsm-pinfo-avatar edsm-pf-avatar">
+                            <span data-avatar="" class="edsm-pf-avatar-empty"><i class="fas fa-user"></i></span>
+                            <span data-avatar="male" hidden><?= patientAvatarSvg('male', 'pfAvatarMale') ?></span>
+                            <span data-avatar="female" hidden><?= patientAvatarSvg('female', 'pfAvatarFemale') ?></span>
+                        </div>
+                        <h2 class="edsm-pinfo-name" data-preview="name" data-empty="اسم المريض"><?= fieldValue($form, 'name') ?></h2>
+                        <span class="edsm-tag edsm-tag-danger" data-preview="status" data-preview-row hidden></span>
+
+                        <dl class="edsm-pinfo-list">
+                            <div><dt>العمر:</dt><dd data-preview="age" data-empty="—">—</dd></div>
+                            <div><dt>تاريخ الولادة:</dt><dd data-preview="date_of_birth" data-empty="—" class="edsm-num">—</dd></div>
+                            <div><dt>الجنس:</dt><dd data-preview="gender" data-empty="—">—</dd></div>
+                            <div><dt>فصيلة الدم:</dt><dd data-preview="blood_type" data-empty="—" class="edsm-num" dir="ltr">—</dd></div>
+                        </dl>
+
+                        <ul class="edsm-pinfo-contact">
+                            <li><i class="fas fa-phone-alt"></i><span data-preview="phone" data-empty="—" class="edsm-num" dir="ltr">—</span></li>
+                            <li data-preview-row hidden><i class="fas fa-envelope"></i><span data-preview="email" class="edsm-num"></span></li>
+                            <li data-preview-row hidden><i class="fas fa-map-marker-alt"></i><span data-preview="address"></span></li>
+                            <li class="is-alert" data-preview-row hidden><i class="fas fa-phone-volume"></i><span>طوارئ: <span data-preview="emergency_contact" class="edsm-num" dir="ltr"></span></span></li>
+                            <li class="is-alert" data-preview-row hidden><i class="fas fa-exclamation-triangle"></i><span>حساسية: <span data-preview="allergies"></span></span></li>
+                            <li data-preview-row hidden><i class="fas fa-notes-medical"></i><span data-preview="medical_history"></span></li>
+                        </ul>
+
+                        <div class="edsm-booking-summary mt-4" id="pvBirthday">
+                            <i class="fas fa-birthday-cake"></i>
+                            <span>أدخل تاريخ الميلاد لإنشاء متابعة سنوية للفحص الوقائي</span>
+                        </div>
+                    </section>
+
+                    <section class="edsm-card fade-in">
+                        <h3 class="edsm-card-title" style="font-size: 17px; margin-bottom: 8px;"><i class="fas fa-folder-open"></i> بيانات الملف</h3>
+                        <div class="edsm-summary">
+                            <div class="edsm-summary-row"><span>رقم الملف:</span><strong class="edsm-num"><?= $file_number ?></strong></div>
+                            <div class="edsm-summary-row"><span>تاريخ التسجيل:</span><strong class="edsm-num"><?= date('d/m/Y', strtotime($patient['registration_date'])) ?></strong></div>
+                            <div class="edsm-summary-row"><span>آخر تحديث:</span><strong class="edsm-num" dir="ltr"><?= $patient['updated_at'] ? date('d/m/Y H:i', strtotime($patient['updated_at'])) : '—' ?></strong></div>
+                        </div>
+
+                        <span class="edsm-label mt-4" id="statusLabel">حالة الملف</span>
+                        <div class="edsm-seg<?= invalidClass($errors, 'status') ?>" id="status" role="radiogroup" aria-labelledby="statusLabel">
+                            <label>
+                                <input type="radio" name="status" value="active" <?= ($form['status'] ?? '') === 'active' ? 'checked' : '' ?>>
+                                <span><i class="fas fa-check-circle"></i> نشط</span>
+                            </label>
+                            <label class="is-off">
+                                <input type="radio" name="status" value="inactive" <?= ($form['status'] ?? '') === 'inactive' ? 'checked' : '' ?>>
+                                <span><i class="fas fa-archive"></i> غير نشط</span>
+                            </label>
+                        </div>
+                        <?= fieldError($errors, 'status') ?>
+                        <p class="edsm-hint">الملف غير النشط يُخفى من قائمة المرضى ومن اختيار المريض عند الحجز.</p>
+                    </section>
+                </aside>
             </div>
         </form>
 
         <?php endif; ?>
     </div>
 
+    <?php if ($patient): ?>
+    <script src="../assets/js/patient-form.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-form.js') ?>"></script>
     <script>
-        const form = document.getElementById('patientEditForm');
-        const dobInput = document.getElementById('dateOfBirth');
-        const ageInput = document.getElementById('age');
+        (function () {
+            const form = document.getElementById('patientEditForm');
+            const nameInput = document.getElementById('name');
+            const phoneInput = document.getElementById('phone');
+            const dobInput = document.getElementById('date_of_birth');
+            const ageInput = document.getElementById('age');
+            const emailInput = document.getElementById('email');
+            const emergencyInput = document.getElementById('emergency_contact');
+            const originalDob = form.dataset.originalDob;
+            const { parseDate, formatDate, ageFromBirthDate, nextBirthday } = PatientForm;
 
-        function ageFromDate(value) {
-            const dob = new Date(value + 'T00:00:00');
-            if (isNaN(dob)) return '';
-            const today = new Date();
-            let age = today.getFullYear() - dob.getFullYear();
-            const beforeBirthday = today.getMonth() < dob.getMonth() ||
-                (today.getMonth() === dob.getMonth() && today.getDate() < dob.getDate());
-            if (beforeBirthday) age--;
-            return age >= 0 ? age : '';
-        }
-
-        function syncAgeWithDob() {
-            if (!dobInput || !ageInput) return;
-            if (dobInput.value) {
-                ageInput.value = ageFromDate(dobInput.value);
-                ageInput.readOnly = true;
-                ageInput.classList.add('bg-gray-100');
-            } else {
-                ageInput.readOnly = false;
-                ageInput.classList.remove('bg-gray-100');
-            }
-        }
-
-        dobInput?.addEventListener('change', syncAgeWithDob);
-        syncAgeWithDob();
-
-        // تنبيه عند مغادرة الصفحة مع وجود تعديلات غير محفوظة
-        let isDirty = false;
-        form?.addEventListener('input', () => { isDirty = true; });
-        form?.addEventListener('change', () => { isDirty = true; });
-        window.addEventListener('beforeunload', e => {
-            if (isDirty) {
-                e.preventDefault();
-                e.returnValue = '';
-            }
-        });
-
-        form?.addEventListener('submit', e => {
-            const name = form.querySelector('[name="name"]').value.trim();
-            const phone = form.querySelector('[name="phone"]').value.trim();
-            const gender = form.querySelector('[name="gender"]').value;
-
-            if (!name || !phone || !gender) {
-                e.preventDefault();
-                alert('يرجى ملء الحقول المطلوبة: الاسم، رقم الهاتف، الجنس');
-                return;
+            // العمر يُحسب من تاريخ الميلاد (كما يفعل الخادم عند الحفظ)
+            function syncAgeWithDob() {
+                if (dobInput.value) {
+                    const age = ageFromBirthDate(parseDate(dobInput.value));
+                    ageInput.value = age >= 0 ? age : '';
+                    ageInput.readOnly = true;
+                } else {
+                    ageInput.readOnly = false;
+                }
             }
 
-            isDirty = false;
-            const saveButton = document.getElementById('saveButton');
-            saveButton.disabled = true;
-            saveButton.innerHTML = '<i class="fas fa-spinner fa-spin ml-2"></i> جاري الحفظ...';
-        });
+            // ما سيحدث لمتابعة عيد الميلاد عند الحفظ (نفس منطق الخادم)
+            function updateBirthday() {
+                const box = document.getElementById('pvBirthday');
+                const text = box.querySelector('span');
+                box.classList.remove('is-ready', 'is-warning');
+                if (!dobInput.value) {
+                    if (originalDob) {
+                        box.classList.add('is-warning');
+                        text.textContent = 'حذف تاريخ الميلاد سيلغي متابعة عيد الميلاد المعلّقة عند الحفظ';
+                    } else {
+                        text.textContent = 'أدخل تاريخ الميلاد لإنشاء متابعة سنوية للفحص الوقائي';
+                    }
+                    return;
+                }
+                const next = formatDate(nextBirthday(parseDate(dobInput.value), true));
+                box.classList.add('is-ready');
+                if (dobInput.value === originalDob) {
+                    text.textContent = 'عيد الميلاد القادم: ' + next;
+                } else {
+                    text.textContent = (originalDob ? 'ستُحدَّث متابعة عيد الميلاد إلى ' : 'ستُنشأ متابعة عيد الميلاد السنوية في ') + next;
+                }
+            }
+
+            dobInput.addEventListener('change', syncAgeWithDob);
+            syncAgeWithDob();
+
+            const pf = PatientForm.init(form, {
+                formatters: { status: v => (v === 'inactive' ? 'ملف غير نشط' : '') },
+                onUpdate: updateBirthday,
+            });
+
+            // تنبيه عند مغادرة الصفحة مع وجود تعديلات غير محفوظة
+            let isDirty = false;
+            form.addEventListener('input', () => { isDirty = true; });
+            form.addEventListener('change', () => { isDirty = true; });
+            window.addEventListener('beforeunload', e => {
+                if (isDirty) {
+                    e.preventDefault();
+                    e.returnValue = '';
+                }
+            });
+
+            form.addEventListener('submit', e => {
+                const invalid = [];
+                const phone = phoneInput.value.trim();
+                const emergency = emergencyInput.value.trim();
+
+                if (!nameInput.value.trim()) {
+                    pf.setError(nameInput, 'الاسم مطلوب');
+                    invalid.push(nameInput);
+                }
+                if (!phone) {
+                    pf.setError(phoneInput, 'رقم الهاتف مطلوب');
+                    invalid.push(phoneInput);
+                } else if (!PatientForm.normalizePhone(phone)) {
+                    pf.setError(phoneInput, PatientForm.PHONE_ERROR);
+                    invalid.push(phoneInput);
+                }
+                if (!pf.value('gender')) {
+                    const group = document.getElementById('gender');
+                    pf.setError(group, 'يرجى اختيار الجنس');
+                    invalid.push(group.querySelector('input'));
+                }
+                if (dobInput.value && parseDate(dobInput.value) > new Date()) {
+                    pf.setError(dobInput, 'تاريخ الميلاد لا يمكن أن يكون في المستقبل');
+                    invalid.push(dobInput);
+                }
+                if (emailInput.value.trim() && emailInput.validity.typeMismatch) {
+                    pf.setError(emailInput, 'البريد الإلكتروني غير صالح');
+                    invalid.push(emailInput);
+                }
+                if (emergency && !PatientForm.normalizePhone(emergency)) {
+                    pf.setError(emergencyInput, 'رقم هاتف الطوارئ غير صالح');
+                    invalid.push(emergencyInput);
+                }
+
+                if (invalid.length) {
+                    e.preventDefault();
+                    invalid[0].focus();
+                    return;
+                }
+
+                isDirty = false;
+                const saveButton = document.getElementById('saveButton');
+                saveButton.disabled = true;
+                saveButton.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جارٍ الحفظ...';
+            });
+        })();
     </script>
+    <?php endif; ?>
 </body>
 </html>

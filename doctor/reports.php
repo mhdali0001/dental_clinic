@@ -1,7 +1,8 @@
- <?php
+<?php
 session_start();
 require_once '../config/database.php';
 require_once '../includes/functions.php';
+require_once '../includes/xlsx.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
 checkLogin('doctor');
@@ -78,12 +79,13 @@ try {
     
     // أكثر أنواع العلاجات
     $stmt = $pdo->prepare("
-        SELECT treatment_type, 
+        SELECT COALESCE(tt.name_ar, t.treatment_type) as treatment_type, 
                COUNT(*) as count, 
-               COALESCE(SUM(CASE WHEN cost IS NOT NULL THEN cost ELSE 0 END), 0) as revenue
-        FROM treatments 
-        WHERE doctor_id = ? AND treatment_date BETWEEN ? AND ?
-        GROUP BY treatment_type 
+               COALESCE(SUM(t.cost), 0) as revenue
+        FROM treatments t
+        LEFT JOIN treatment_types tt ON tt.code = t.treatment_type
+        WHERE t.doctor_id = ? AND t.treatment_date BETWEEN ? AND ?
+        GROUP BY t.treatment_type, tt.name_ar
         ORDER BY count DESC 
         LIMIT 10
     ");
@@ -165,7 +167,7 @@ try {
             COUNT(*) as method_count
         FROM payments pay
         JOIN treatments t ON pay.treatment_id = t.id
-        WHERE t.doctor_id = ? AND pay.payment_date BETWEEN ? AND ?
+        WHERE t.doctor_id = ? AND DATE(pay.payment_date) BETWEEN ? AND ?
         GROUP BY payment_method
         ORDER BY method_count DESC
     ");
@@ -179,15 +181,49 @@ try {
         return $row;
     }, $payment_methods);
     
-    // إجمالي المحصل
-    $stmt = $pdo->prepare("
-        SELECT COALESCE(SUM(amount), 0) as total_collected
-        FROM payments pay
-        JOIN treatments t ON pay.treatment_id = t.id
-        WHERE t.doctor_id = ? AND pay.payment_date BETWEEN ? AND ?
-    ");
+    // المحصَّل من تكلفة علاجات الفترة (المستحق = تكلفتها - المحصَّل منها)
+    $stmt = $pdo->prepare("SELECT id, patient_id FROM treatments WHERE doctor_id = ? AND treatment_date BETWEEN ? AND ?");
     $stmt->execute([$doctor_id, $start_date, $end_date]);
-    $total_collected = (float)($stmt->fetchColumn() ?? 0);
+    $total_collected = sumTreatmentsPaid($stmt->fetchAll(PDO::FETCH_ASSOC));
+    
+    // ---------- تصدير Excel لنفس الفترة ----------
+    if (($_GET['export'] ?? '') === 'excel') {
+        // كل مرضى الفترة بأسمائهم وأرقامهم (الصفحة تعرض أعلى 10 فقط)
+        $stmt = $pdo->prepare("
+            SELECT p.name, p.phone, COUNT(t.id) as treatments_count, COALESCE(SUM(t.cost), 0) as total_cost
+            FROM treatments t
+            JOIN patients p ON t.patient_id = p.id
+            WHERE t.doctor_id = ? AND t.treatment_date BETWEEN ? AND ?
+            GROUP BY p.id, p.name, p.phone
+            ORDER BY total_cost DESC, p.name
+        ");
+        $stmt->execute([$doctor_id, $start_date, $end_date]);
+        $period_patients = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        logActivity($doctor_id, 'export', 'treatments', null, "تصدير تقرير الفترة $start_date إلى $end_date");
+        sendXlsx("تقرير العيادة $start_date إلى $end_date", [
+            'الملخص' => [
+                ['البيان', 'القيمة'],
+                ['من تاريخ', $start_date],
+                ['إلى تاريخ', $end_date],
+                ['إجمالي العلاجات', (int)$treatment_stats['total_treatments']],
+                ['المرضى المعالجون', (int)$treatment_stats['unique_patients']],
+                ['المرضى الجدد', $new_patients_count],
+                ['إجمالي الإيرادات (ل.س)', (float)$treatment_stats['total_revenue']],
+                ['المبلغ المحصل (ل.س)', (float)$total_collected],
+                ['المبلغ المستحق (ل.س)', max(0.0, $treatment_stats['total_revenue'] - $total_collected)],
+                ['متوسط التكلفة (ل.س)', round((float)$treatment_stats['avg_cost'], 2)],
+            ],
+            'المرضى' => array_merge([['اسم المريض', 'رقم الهاتف', 'عدد العلاجات', 'إجمالي التكلفة (ل.س)']],
+                array_map(fn($p) => [trim($p['name']), trim((string)$p['phone']), (int)$p['treatments_count'], (float)$p['total_cost']], $period_patients)),
+            'أنواع العلاجات' => array_merge([['نوع العلاج', 'عدد العلاجات', 'إجمالي الإيرادات (ل.س)']],
+                array_map(fn($t) => [$t['treatment_type'], (int)$t['count'], (float)$t['revenue']], $treatment_types)),
+            'طرق الدفع' => array_merge([['طريقة الدفع', 'عدد الدفعات', 'المبلغ (ل.س)']],
+                array_map(fn($m) => [PAYMENT_METHODS[$m['payment_method']] ?? $m['payment_method'], (int)$m['method_count'], (float)$m['total_collected']], $payment_methods)),
+            'الإيرادات اليومية' => array_merge([['التاريخ', 'عدد العلاجات', 'الإيرادات (ل.س)']],
+                array_map(fn($d) => [$d['treatment_date'], (int)$d['treatments_count'], (float)$d['daily_revenue']], $daily_stats)),
+        ]);
+    }
     
 } catch (PDOException $e) {
     $error_message = "خطأ في قاعدة البيانات: " . $e->getMessage();
@@ -230,8 +266,10 @@ $currentPage = 'reports';
             </div>
         <?php endif; ?>
 
+        <p class="print-only" style="display: none;">الفترة: من <?= date('d/m/Y', strtotime($start_date)) ?> إلى <?= date('d/m/Y', strtotime($end_date)) ?></p>
+
         <!-- Period Selection -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-8 fade-in">
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-8 fade-in no-print">
             <h3 class="text-xl font-bold text-gray-800 mb-4">
                 <i class="fas fa-calendar-alt text-green-600 ml-2"></i>
                 فترة التقرير
@@ -451,7 +489,7 @@ $currentPage = 'reports';
                                     </span>
                                     <div>
                                         <div class="font-medium text-gray-900"><?= htmlspecialchars($patient['name']) ?></div>
-                                        <div class="text-sm text-gray-600"><?= htmlspecialchars($patient['phone']) ?></div>
+                                        <div class="text-sm text-gray-600"><span class="edsm-phone"><?= htmlspecialchars($patient['phone']) ?></span></div>
                                     </div>
                                 </div>
                                 <div class="text-right">
@@ -616,7 +654,7 @@ $currentPage = 'reports';
         </div>
 
         <!-- Export Options -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mt-8 fade-in">
+        <div class="bg-white rounded-lg shadow-lg p-6 mt-8 fade-in no-print">
             <h3 class="text-xl font-bold text-gray-800 mb-4">
                 <i class="fas fa-download text-gray-600 ml-2"></i>
                 تصدير التقرير
@@ -626,10 +664,10 @@ $currentPage = 'reports';
                     <i class="fas fa-file-pdf ml-1"></i>
                     تصدير PDF
                 </button>
-                <button onclick="exportToExcel()" class="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg transition">
+                <a href="?<?= htmlspecialchars(http_build_query(['export' => 'excel', 'period' => $selected_period, 'start_date' => $custom_start, 'end_date' => $custom_end])) ?>" class="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg transition">
                     <i class="fas fa-file-excel ml-1"></i>
                     تصدير Excel
-                </button>
+                </a>
                 <button onclick="emailReport()" class="bg-blue-500 hover:bg-blue-600 text-white px-6 py-2 rounded-lg transition">
                     <i class="fas fa-envelope ml-1"></i>
                     إرسال بالإيميل
@@ -644,8 +682,8 @@ $currentPage = 'reports';
             // بيانات الإيرادات اليومية
             const dailyData = <?= json_encode($daily_stats ?? []) ?>;
             const dates = dailyData.map(item => {
-                const date = new Date(item.treatment_date);
-                return date.toLocaleDateString('ar-SA', {month: 'short', day: 'numeric'});
+                const [, month, day] = item.treatment_date.split('-');
+                return `${day}/${month}`;
             });
             const revenues = dailyData.map(item => parseFloat(item.daily_revenue || 0));
 
@@ -678,7 +716,7 @@ $currentPage = 'reports';
                             beginAtZero: true,
                             ticks: {
                                 callback: function(value) {
-                                    return Math.round(value).toLocaleString('ar-SA') + ' ليرة سورية';
+                                    return Math.round(value).toLocaleString('en-US') + ' ليرة سورية';
                                 }
                             }
                         }
@@ -724,12 +762,9 @@ $currentPage = 'reports';
         });
 
         // دوال التصدير
+        // PDF عبر نافذة الطباعة (الوجهة: حفظ بتنسيق PDF)
         function exportToPDF() {
-            alert('سيتم تطوير وظيفة تصدير PDF قريباً');
-        }
-
-        function exportToExcel() {
-            alert('سيتم تطوير وظيفة تصدير Excel قريباً');
+            window.print();
         }
 
         function emailReport() {
@@ -774,11 +809,49 @@ $currentPage = 'reports';
         }
         
         .chart-container {
-            height: 200px !important;
+            height: auto !important;
         }
         
-        nav, header .no-print {
+        .chart-container canvas {
+            max-width: 100% !important;
+            max-height: 260px !important;
+            width: auto !important;
+            height: auto !important;
+            margin: 0 auto;
+        }
+        
+        nav, header .no-print, .edsm-topbar-wrap, .edsm-nav {
             display: none !important;
+        }
+        
+        html, body, body::before, body::after {
+            background: #fff !important;
+        }
+        
+        .print-only {
+            display: block !important;
+            margin-bottom: 10pt;
+            font-weight: 700;
+        }
+        
+        /* المبالغ الكبيرة لا تُقطع، والقوائم والجداول تُطبع كاملة */
+        .report-card .text-3xl {
+            font-size: 14pt;
+            white-space: nowrap;
+        }
+        
+        .report-card .p-3.rounded-full {
+            display: none;
+        }
+        
+        .max-h-80, .overflow-x-auto {
+            max-height: none !important;
+            overflow: visible !important;
+        }
+        
+        .report-card table th, .report-card table td {
+            padding: 5pt 6pt;
+            white-space: normal;
         }
         
         .fade-in {

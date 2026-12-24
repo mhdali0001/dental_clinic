@@ -4,102 +4,41 @@ require_once '../config/database.php';
 require_once '../includes/functions.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
-checkLogin('doctor');
+checkLogin('admin');
 
 // الحصول على اتصال قاعدة البيانات
 $db = getDB();
 $pdo = $db->getConnection();
 
-$doctor_id = $_SESSION['user_id'];
 $response = ['success' => false, 'message' => '', 'data' => null];
 
-// Enable error reporting for debugging
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
+// سعر صالح للعمود treatment_options.price
+function parsePrice($value) {
+    $value = is_array($value) ? '' : parseMoney($value); // خانات الأسعار ترسل فواصل الآلاف مع القيمة
+    if (!is_numeric($value) || $value < 0 || $value > 99999999.99) {
+        throw new Exception('السعر يجب أن يكون رقماً بين 0 و 99,999,999.99');
+    }
+    return round((float)$value, 2);
+}
+
+// وحدة السعر: للسن الواحد أو للفك الواحد (مثل الجهاز الأكريلي)
+function parsePriceUnit($value) {
+    return $value === 'jaw' ? 'jaw' : 'tooth';
+}
 
 try {
     $action = $_GET['action'] ?? $_POST['action'] ?? '';
     
     switch ($action) {
         case 'get_all':
-            // Check if tables exist first
-            $stmt = $pdo->query("SHOW TABLES LIKE 'treatment_options'");
-            if ($stmt->rowCount() == 0) {
-                throw new Exception('جدول treatment_options غير موجود');
-            }
-
-            // Get available columns
-            $stmt = $pdo->query("SHOW COLUMNS FROM treatment_options");
-            $columns = $stmt->fetchAll(PDO::FETCH_COLUMN);
-
-            // Check if price column exists
-            $hasPriceColumn = in_array('price', $columns);
-
-            // Build safe query
-            $orderBy = "ORDER BY treatment_type_code ASC";
-            if (in_array('display_order', $columns)) {
-                $orderBy .= ", display_order ASC";
-            }
-            if (in_array('name_ar', $columns)) {
-                $orderBy .= ", name_ar ASC";
-            }
-
-            // Try with JOIN first
-            $stmt = $pdo->query("SHOW TABLES LIKE 'treatment_types'");
-            $hasTypesTable = ($stmt->rowCount() > 0);
-
-            if ($hasTypesTable) {
-                try {
-                    if ($hasPriceColumn) {
-                        $stmt = $pdo->query("
-                            SELECT topt.*, ttype.name_ar as treatment_type_name
-                            FROM treatment_options topt
-                            LEFT JOIN treatment_types ttype ON topt.treatment_type_code = ttype.code
-                            $orderBy
-                        ");
-                    } else {
-                        $stmt = $pdo->query("
-                            SELECT topt.*, ttype.name_ar as treatment_type_name, 0.00 as price
-                            FROM treatment_options topt
-                            LEFT JOIN treatment_types ttype ON topt.treatment_type_code = ttype.code
-                            $orderBy
-                        ");
-                    }
-                    $response['data'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
-                    $response['success'] = true;
-                } catch (PDOException $e) {
-                    // Fallback to simple query
-                    if ($hasPriceColumn) {
-                        $stmt = $pdo->query("SELECT * FROM treatment_options $orderBy");
-                    } else {
-                        $stmt = $pdo->query("SELECT *, 0.00 as price FROM treatment_options $orderBy");
-                    }
-                    $response['data'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
-                    $response['success'] = true;
-                    $response['message'] = 'تم جلب البيانات بدون ربط (JOIN خطأ: ' . $e->getMessage() . ')';
-                }
-            } else {
-                // No types table, simple query
-                if ($hasPriceColumn) {
-                    $stmt = $pdo->query("SELECT * FROM treatment_options $orderBy");
-                } else {
-                    $stmt = $pdo->query("SELECT *, 0.00 as price FROM treatment_options $orderBy");
-                }
-                $response['data'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
-                $response['success'] = true;
-                $response['message'] = 'تم جلب البيانات - جدول treatment_types غير موجود';
-            }
-
-            // Ensure all records have price field
-            if ($response['data']) {
-                foreach ($response['data'] as &$record) {
-                    if (!isset($record['price'])) {
-                        $record['price'] = '0.00';
-                    }
-                }
-            }
-
-            $response['has_price_column'] = $hasPriceColumn;
+            $stmt = $pdo->query("
+                SELECT topt.*, ttype.name_ar as treatment_type_name
+                FROM treatment_options topt
+                LEFT JOIN treatment_types ttype ON topt.treatment_type_code = ttype.code
+                ORDER BY ttype.display_order ASC, topt.treatment_type_code ASC, topt.display_order ASC, topt.name_ar ASC
+            ");
+            $response['data'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $response['success'] = true;
             break;
             
         case 'get_one':
@@ -167,13 +106,17 @@ try {
             $option_code = trim($_POST['option_code'] ?? '');
             $name_ar = trim($_POST['name_ar'] ?? '');
             $description_ar = trim($_POST['description_ar'] ?? '');
-            $price = floatval($_POST['price'] ?? 0);
+            $price = trim($_POST['price'] ?? '') === '' ? 0 : parsePrice(trim($_POST['price']));
             $display_order = (int)($_POST['display_order'] ?? 0);
             $is_active = isset($_POST['is_active']) ? 1 : 0;
             
             // التحقق من صحة البيانات
             if (empty($treatment_type_code) || empty($option_code) || empty($name_ar)) {
                 throw new Exception('كود نوع العلاج وكود الخيار والاسم مطلوبون');
+            }
+            
+            if (!preg_match('/^\w+$/', $option_code)) {
+                throw new Exception('الكود يقبل الأحرف الإنجليزية والأرقام والشرطة السفلية فقط، مثل: deep_cleaning');
             }
             
             // التحقق من وجود نوع العلاج
@@ -193,15 +136,16 @@ try {
                 throw new Exception('كود خيار العلاج موجود مسبقاً لهذا النوع');
             }
             
-            // إضافة خيار العلاج الجديد
+            // إضافة خيار العلاج الجديد (name_en إلزامي في الجدول ولا يوجد في النموذج: يُحفظ الكود الإنكليزي)
             $stmt = $pdo->prepare("
                 INSERT INTO treatment_options
-                (treatment_type_code, option_code, name_ar, description_ar, price, display_order, is_active, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+                (treatment_type_code, option_code, name_ar, name_en, description_ar, price, price_unit, display_order, is_active, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
             ");
 
             $result = $stmt->execute([
-                $treatment_type_code, $option_code, $name_ar, $description_ar, $price, $display_order, $is_active
+                $treatment_type_code, $option_code, $name_ar, $option_code, $description_ar, $price,
+                parsePriceUnit($_POST['price_unit'] ?? ''), $display_order, $is_active
             ]);
             
             if ($result) {
@@ -219,7 +163,7 @@ try {
             $option_code = trim($_POST['option_code'] ?? '');
             $name_ar = trim($_POST['name_ar'] ?? '');
             $description_ar = trim($_POST['description_ar'] ?? '');
-            $price = floatval($_POST['price'] ?? 0);
+            $price = trim($_POST['price'] ?? '') === '' ? 0 : parsePrice(trim($_POST['price']));
             $display_order = (int)($_POST['display_order'] ?? 0);
             $is_active = isset($_POST['is_active']) ? 1 : 0;
             
@@ -245,6 +189,10 @@ try {
                 throw new Exception('نوع العلاج الجديد غير موجود');
             }
             
+            if ($original_option_code !== $option_code && !preg_match('/^\w+$/', $option_code)) {
+                throw new Exception('الكود يقبل الأحرف الإنجليزية والأرقام والشرطة السفلية فقط، مثل: deep_cleaning');
+            }
+            
             // التحقق من عدم تكرار الكود الجديد (إذا تم تغييره)
             if ($original_treatment_type_code !== $treatment_type_code || $original_option_code !== $option_code) {
                 $stmt = $pdo->prepare("
@@ -261,12 +209,12 @@ try {
             $stmt = $pdo->prepare("
                 UPDATE treatment_options
                 SET treatment_type_code = ?, option_code = ?, name_ar = ?, description_ar = ?,
-                    price = ?, display_order = ?, is_active = ?, updated_at = NOW()
+                    price = ?, price_unit = ?, display_order = ?, is_active = ?, updated_at = NOW()
                 WHERE treatment_type_code = ? AND option_code = ?
             ");
 
             $result = $stmt->execute([
-                $treatment_type_code, $option_code, $name_ar, $description_ar, $price,
+                $treatment_type_code, $option_code, $name_ar, $description_ar, $price, parsePriceUnit($_POST['price_unit'] ?? ''),
                 $display_order, $is_active, $original_treatment_type_code, $original_option_code
             ]);
             
@@ -408,7 +356,7 @@ try {
             try {
                 // جلب خيارات العلاج من المصدر
                 $stmt = $pdo->prepare("
-                    SELECT option_code, name_ar, description_ar, price, display_order, is_active
+                    SELECT option_code, name_ar, name_en, description_ar, price, price_unit, display_order, is_active
                     FROM treatment_options
                     WHERE treatment_type_code = ?
                 ");
@@ -433,15 +381,17 @@ try {
                         // إدراج الخيار الجديد
                         $stmt = $pdo->prepare("
                             INSERT INTO treatment_options
-                            (treatment_type_code, option_code, name_ar, description_ar, price, display_order, is_active, created_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+                            (treatment_type_code, option_code, name_ar, name_en, description_ar, price, price_unit, display_order, is_active, created_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                         ");
                         $stmt->execute([
                             $target_treatment_type_code,
                             $option['option_code'],
                             $option['name_ar'],
+                            $option['name_en'],
                             $option['description_ar'],
                             $option['price'],
+                            $option['price_unit'],
                             $option['display_order'],
                             $option['is_active']
                         ]);
@@ -459,12 +409,42 @@ try {
             }
             break;
 
+        case 'update_prices':
+            // الأسعار المعدّلة في قائمة الأسعار: {معرّف الخيار: السعر الجديد}
+            $prices = json_decode($_POST['prices'] ?? '', true);
+            if (!is_array($prices) || !$prices) {
+                throw new Exception('لا توجد أسعار معدّلة');
+            }
+            $prices = array_map('parsePrice', $prices);
+
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM treatment_options WHERE id IN (" . implode(',', array_fill(0, count($prices), '?')) . ")");
+            $stmt->execute(array_keys($prices));
+            if ((int)$stmt->fetchColumn() !== count($prices)) {
+                throw new Exception('أحد الخيارات لم يعد موجوداً، أعد تحميل الصفحة');
+            }
+
+            // تُحفظ كلها معاً أو لا يُحفظ شيء
+            $pdo->beginTransaction();
+            try {
+                $stmt = $pdo->prepare("UPDATE treatment_options SET price = ?, updated_at = NOW() WHERE id = ?");
+                foreach ($prices as $id => $price) {
+                    $stmt->execute([$price, $id]);
+                }
+                $pdo->commit();
+            } catch (Exception $e) {
+                $pdo->rollBack();
+                throw $e;
+            }
+            $response['success'] = true;
+            $response['message'] = 'تم حفظ الأسعار المعدّلة (' . count($prices) . ')';
+            break;
+
         case 'bulk_update_price':
             $treatment_type_code = $_POST['treatment_type_code'] ?? '';
-            $price = floatval($_POST['price'] ?? 0);
+            $price = parsePrice($_POST['price'] ?? '');
 
-            if (empty($treatment_type_code) || $price < 0) {
-                throw new Exception('كود نوع العلاج والسعر مطلوبان');
+            if (empty($treatment_type_code)) {
+                throw new Exception('كود نوع العلاج مطلوب');
             }
 
             // Check if price column exists
@@ -546,11 +526,7 @@ try {
             break;
 
         case 'apply_minimum_price':
-            $minimum_price = floatval($_POST['minimum_price'] ?? 0);
-
-            if ($minimum_price < 0) {
-                throw new Exception('الحد الأدنى للسعر يجب أن يكون أكبر من أو يساوي صفر');
-            }
+            $minimum_price = parsePrice($_POST['minimum_price'] ?? '');
 
             // Check if price column exists
             $stmt = $pdo->query("SHOW COLUMNS FROM treatment_options LIKE 'price'");
@@ -570,7 +546,7 @@ try {
 
             if ($result) {
                 $response['success'] = true;
-                $response['message'] = "تم تطبيق الحد الأدنى $minimum_price ليرة سورية على $affected_rows خيار علاج";
+                $response['message'] = "تم تطبيق الحد الأدنى " . number_format($minimum_price, 2) . " ليرة سورية على $affected_rows خيار علاج";
             } else {
                 throw new Exception('فشل في تطبيق الحد الأدنى للسعر');
             }
@@ -613,20 +589,9 @@ try {
     
 } catch (PDOException $e) {
     $response['message'] = 'خطأ في قاعدة البيانات: ' . $e->getMessage();
-    $response['debug'] = [
-        'file' => $e->getFile(),
-        'line' => $e->getLine(),
-        'trace' => $e->getTraceAsString()
-    ];
     error_log("PDO Error in treatment_options_management.php: " . $e->getMessage());
 } catch (Exception $e) {
     $response['message'] = $e->getMessage();
-    $response['debug'] = [
-        'file' => $e->getFile(),
-        'line' => $e->getLine(),
-        'action' => $action ?? 'unknown',
-        'trace' => $e->getTraceAsString()
-    ];
     error_log("General Error in treatment_options_management.php: " . $e->getMessage());
 }
 

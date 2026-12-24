@@ -99,16 +99,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // جلب قائمة الأطباء
-$search = $_GET['search'] ?? '';
+$search = trim($_GET['search'] ?? '');
 $status = $_GET['status'] ?? 'all';
 
 $where_conditions = ["role = 'doctor'"];
 $params = [];
 
-if (!empty($search)) {
-    $where_conditions[] = "(full_name LIKE ? OR username LIKE ?)";
-    $search_param = "%$search%";
-    $params = array_merge($params, [$search_param, $search_param]);
+if ($search !== '') {
+    $where_conditions[] = searchCondition($search, ['full_name', 'username'], $params);
 }
 
 if ($status !== 'all') {
@@ -287,9 +285,11 @@ try {
             <form method="GET" class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                     <label class="block text-gray-700 font-medium mb-2">البحث</label>
-                    <input type="text" name="search" value="<?= htmlspecialchars($search) ?>"
-                           placeholder="ابحث بالاسم أو اسم المستخدم"
-                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                    <div class="relative">
+                        <input type="text" name="search" data-live-search value="<?= htmlspecialchars($search) ?>"
+                               placeholder="ابحث بالاسم أو اسم المستخدم"
+                               class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                    </div>
                 </div>
 
                 <div>
@@ -311,7 +311,7 @@ try {
         </div>
 
         <!-- Doctors Table -->
-        <div class="bg-white rounded-lg shadow-lg overflow-hidden">
+        <div class="bg-white rounded-lg shadow-lg overflow-hidden" data-live-region="list">
             <div class="px-6 py-4 border-b border-gray-200">
                 <h3 class="text-lg font-semibold text-gray-800">
                     <i class="fas fa-list text-blue-600 ml-2"></i>
@@ -350,10 +350,10 @@ try {
                                                 </div>
                                             </div>
                                             <div class="mr-4">
-                                                <div class="text-sm font-medium text-gray-900">
+                                                <div class="text-sm font-medium text-gray-900" data-hl>
                                                     <?= htmlspecialchars($doctor['full_name']) ?>
                                                 </div>
-                                                <div class="text-sm text-gray-500">
+                                                <div class="text-sm text-gray-500" data-hl>
                                                     @<?= htmlspecialchars($doctor['username']) ?>
                                                 </div>
                                             </div>
@@ -552,10 +552,13 @@ try {
             });
         }
 
-        // تحديث الصفحة تلقائياً كل 30 ثانية لعرض آخر الإحصائيات
-        setTimeout(() => {
+        // تحديث الصفحة تلقائياً كل 30 ثانية لعرض آخر الإحصائيات، إلا أثناء الكتابة أو عند فتح نافذة
+        setInterval(() => {
+            if (document.querySelector('.modal.active') || document.activeElement.matches('input, select')) return;
             location.reload();
         }, 30000);
     </script>
+    <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
+    <script src="../assets/js/live-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/live-search.js') ?>"></script>
 </body>
 </html>

@@ -3,8 +3,8 @@ session_start();
 require_once '../config/database.php';
 require_once '../includes/functions.php';
 
-// التحقق من تسجيل الدخول
-checkLogin();
+// الدفعات غير متاحة لحساب السكرتيرة
+checkLogin(['doctor', 'admin']);
 
 header('Content-Type: application/json');
 
@@ -159,7 +159,7 @@ function handlePostRequest() {
     // Add new payment
     $data = [
         'patient_id' => (int)$_POST['patient_id'],
-        'treatment_id' => !empty($_POST['treatment_id']) ? (int)$_POST['treatment_id'] : null,
+        'treatment_id' => (int)($_POST['treatment_id'] ?? 0),
         'amount' => (float)$_POST['amount'],
         'payment_method' => sanitizeInput($_POST['payment_method']),
         'receipt_number' => sanitizeInput($_POST['receipt_number'] ?? ''),
@@ -169,6 +169,10 @@ function handlePostRequest() {
     // Validation
     if (empty($data['patient_id']) || empty($data['amount']) || empty($data['payment_method'])) {
         throw new Exception('جميع الحقول المطلوبة يجب ملؤها');
+    }
+    
+    if (!$data['treatment_id']) {
+        throw new Exception('يرجى اختيار العلاج الذي تخصه الدفعة');
     }
     
     if ($data['amount'] <= 0) {
@@ -187,23 +191,11 @@ function handlePostRequest() {
         throw new Exception('المريض غير موجود');
     }
     
-    // Check if treatment exists (if provided)
-    if ($data['treatment_id']) {
-        $treatment = $db->selectOne("SELECT id, cost FROM treatments WHERE id = ? AND patient_id = ?", 
-                                  [$data['treatment_id'], $data['patient_id']]);
-        if (!$treatment) {
-            throw new Exception('العلاج غير موجود أو لا ينتمي لهذا المريض');
-        }
-        
-        // Check if payment exceeds remaining amount for this treatment
-        $paid_query = "SELECT COALESCE(SUM(amount), 0) as total_paid FROM payments WHERE treatment_id = ?";
-        $paid_result = $db->selectOne($paid_query, [$data['treatment_id']]);
-        $remaining = $treatment['cost'] - $paid_result['total_paid'];
-        
-        if ($data['amount'] > $remaining && $remaining > 0) {
-            // Allow overpayment but warn
-            // throw new Exception("المبلغ أكبر من المبلغ المتبقي للعلاج (" . number_format($remaining, 2) . " ليرة سورية)");
-        }
+    // The payment must belong to one of this patient's treatments
+    $treatment = $db->selectOne("SELECT id FROM treatments WHERE id = ? AND patient_id = ?",
+                              [$data['treatment_id'], $data['patient_id']]);
+    if (!$treatment) {
+        throw new Exception('العلاج غير موجود أو لا ينتمي لهذا المريض');
     }
     
     // Add payment
@@ -219,10 +211,7 @@ function handlePostRequest() {
     if ($db->execute($query, $params)) {
         $paymentId = $db->lastInsertId();
         
-        // Update treatment payment status if specific treatment
-        if ($data['treatment_id']) {
-            updateTreatmentPaymentStatus($data['treatment_id']);
-        }
+        updatePatientPaymentStatuses($data['patient_id']);
         
         logActivity($_SESSION['user_id'], 'create', 'payments', $paymentId, 
                    "تم إضافة دفعة بمبلغ {$data['amount']} ليرة سورية للمريض {$patient['name']}");
@@ -288,10 +277,7 @@ function handlePutRequest() {
     $params = [$data['amount'], $data['payment_method'], $data['receipt_number'], $data['notes'], $paymentId];
     
     if ($db->execute($query, $params)) {
-        // Update treatment payment status if linked to treatment
-        if ($payment['treatment_id']) {
-            updateTreatmentPaymentStatus($payment['treatment_id']);
-        }
+        updatePatientPaymentStatuses($payment['patient_id']);
         
         logActivity($_SESSION['user_id'], 'update', 'payments', $paymentId, "تم تحديث الدفعة");
         
@@ -334,10 +320,7 @@ function handleDeleteRequest() {
     $query = "DELETE FROM payments WHERE id = ?";
     
     if ($db->execute($query, [$paymentId])) {
-        // Update treatment payment status if linked to treatment
-        if ($payment['treatment_id']) {
-            updateTreatmentPaymentStatus($payment['treatment_id']);
-        }
+        updatePatientPaymentStatuses($payment['patient_id']);
         
         $patientName = $patient ? $patient['name'] : 'مجهول';
         logActivity($_SESSION['user_id'], 'delete', 'payments', $paymentId, 
@@ -349,32 +332,6 @@ function handleDeleteRequest() {
         ]);
     } else {
         throw new Exception('فشل في حذف الدفعة');
-    }
-}
-
-// Helper function to update treatment payment status
-function updateTreatmentPaymentStatus($treatmentId) {
-    global $db;
-    
-    $query = "SELECT t.cost,
-                     COALESCE(SUM(pay.amount), 0) as total_paid
-              FROM treatments t
-              LEFT JOIN payments pay ON t.id = pay.treatment_id
-              WHERE t.id = ?
-              GROUP BY t.id, t.cost";
-    
-    $result = $db->selectOne($query, [$treatmentId]);
-    
-    if ($result) {
-        $status = 'unpaid';
-        if ($result['total_paid'] >= $result['cost']) {
-            $status = 'paid';
-        } elseif ($result['total_paid'] > 0) {
-            $status = 'partial';
-        }
-        
-        $update_query = "UPDATE treatments SET payment_status = ? WHERE id = ?";
-        $db->execute($update_query, [$status, $treatmentId]);
     }
 }
 ?>

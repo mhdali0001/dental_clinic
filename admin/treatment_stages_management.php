@@ -4,13 +4,12 @@ require_once '../config/database.php';
 require_once '../includes/functions.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
-checkLogin('doctor');
+checkLogin('admin');
 
 // الحصول على اتصال قاعدة البيانات
 $db = getDB();
 $pdo = $db->getConnection();
 
-$doctor_id = $_SESSION['user_id'];
 $response = ['success' => false, 'message' => '', 'data' => null];
 
 try {
@@ -234,6 +233,7 @@ try {
                     UPDATE treatment_stages
                     SET stage_order = stage_order - 1, updated_at = NOW()
                     WHERE treatment_option_id = ? AND stage_order > ?
+                    ORDER BY stage_order
                 ");
                 $stmt->execute([$treatment_option_id, $stage_order]);
 
