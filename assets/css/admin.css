@@ -1,0 +1,50 @@
+/* صفحات الإدارة: نفس لغة تصميم صفحات الطبيب المحدّثة (تحليلات، إضافة دفعة).
+   يُحمَّل من admin/includes/admin_header.php فيعلو على Tailwind وأنماط الصفحة. */
+:root { --ad-line: var(--edsm-border, #e2ecf8); --ad-ink: var(--edsm-text, #1f2937); --ad-muted: var(--edsm-muted, #64748b); --ad-accent: #2a78d6; --ad-soft: #eaf2fc; --ad-shadow: var(--edsm-shadow, 0 4px 16px rgba(11, 94, 215, .07)); }
+
+/* ---------- البطاقات ---------- */
+.bg-white.rounded-lg, .bg-white.rounded-xl, .bg-white.rounded-2xl, .analytics-card.rounded-2xl { background: #fff; border: 1px solid var(--ad-line); border-radius: 16px; box-shadow: var(--ad-shadow); }
+.analytics-card.floating-card, .floating-card:hover, .stat-card:hover, .doctor-card:hover, .report-card:hover { transform: none; animation: none; }
+.bg-white.rounded-lg.border-r-4, .stat-card.border-r-4 { border-right: 1px solid var(--ad-line); }
+.bg-white h3.font-semibold, .bg-white h3.font-bold, .analytics-card h3 { font-size: 1.05rem; font-weight: 800; color: var(--ad-ink); }
+.bg-white h3 > i { color: var(--ad-accent); }
+
+/* ---------- بطاقات الأرقام ---------- */
+p.text-3xl.font-bold, p.text-2xl.font-bold { color: var(--ad-ink); font-weight: 800; line-height: 1.35; overflow-wrap: anywhere; }
+p.text-2xl.font-bold.text-red-600 { color: #b42318; }
+div:has(> i) > i.text-2xl, div:has(> i) > i.text-3xl, div:has(> i) > i.text-xl { color: var(--ad-accent); }
+.p-3.rounded-full, .p-3.rounded-lg:has(> i), .w-12.h-12:has(> i) { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 12px; background: var(--ad-soft) !important; }
+.p-3.rounded-full > i, .p-3.rounded-lg > i, .w-12.h-12 > i { color: var(--ad-accent) !important; font-size: 1.1rem; }
+.pulse-glow { animation: none; box-shadow: none; }
+
+/* مربعات الملخص الملوّنة داخل البطاقات */
+.report-card[class*="bg-"], .rounded-lg.border[class*="from-"] { background: #f8fbff; border: 1px solid var(--ad-line); border-radius: 12px; }
+.report-card i { color: var(--ad-accent) !important; }
+
+/* ---------- الجداول ---------- */
+.bg-white table thead tr, .analytics-card table thead tr, .bg-white table thead { background: #f5f9fe !important; }
+.bg-white table th, .analytics-card table th { color: var(--ad-muted); font-size: .76rem; font-weight: 700; letter-spacing: 0; text-transform: none; }
+.bg-white table td, .analytics-card table td { border-top: 1px solid var(--ad-line); font-variant-numeric: tabular-nums; }
+.bg-white table tbody tr:hover, .analytics-card table tbody tr:hover { background: #f8fbff; }
+table .bg-gradient-to-br, table .bg-gradient-to-r.rounded-full { background: var(--ad-accent); }
+
+/* ---------- الحقول والأزرار ---------- */
+.bg-white input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), .bg-white select, .analytics-card input, .analytics-card select { min-height: 44px; border: 1.5px solid var(--ad-line); border-radius: 10px; }
+.bg-white textarea { border: 1.5px solid var(--ad-line); border-radius: 10px; }
+.bg-white input:focus, .bg-white select:focus, .bg-white textarea:focus { outline: none; border-color: var(--ad-accent); box-shadow: 0 0 0 3px rgba(42, 120, 214, .15); }
+button[class*="bg-blue-5"], button[class*="bg-blue-6"], a[class*="bg-blue-5"], a[class*="bg-blue-6"], button[class*="bg-green-5"], button[class*="bg-green-6"] { border-radius: 10px; font-weight: 700; }
+button[type="submit"][class*="bg-blue-"] { min-height: 44px; }
+
+/* ألسنة صفحة العلاجات والأسعار */
+.tab-button { border-radius: 12px; font-weight: 700; }
+.tab-button.active { background: var(--ad-accent); border-color: var(--ad-accent); color: #fff; }
+
+/* ---------- الهاتف: بطاقتا أرقام في السطر ---------- */
+@media (max-width: 767px) {
+    .grid:has(> .bg-white p.text-3xl.font-bold), .grid:has(> .bg-white p.text-2xl.font-bold), .grid:has(> .report-card) { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px; }
+    .grid > .bg-white:has(p.text-3xl.font-bold), .grid > .bg-white:has(p.text-2xl.font-bold) { padding: 12px; min-width: 0; }
+    .grid > .bg-white p.text-3xl.font-bold, .grid > .bg-white p.text-2xl.font-bold, .report-card p.font-bold { font-size: 1.2rem; }
+    .grid > .bg-white .p-3.rounded-full, .grid > .bg-white .w-12.h-12 { display: none; }
+    .grid > .bg-white .mr-4 { margin-right: 0; }
+    .grid > .report-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}

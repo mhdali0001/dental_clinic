@@ -317,10 +317,8 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
     <style>
         .fade-in { animation: fadeIn 0.5s ease-in; }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
-        .hover-scale:hover { transform: scale(1.02); transition: transform 0.2s; }
-        .new-patient { border-right: 4px solid #3b82f6; }
-        .urgent-patient { border-right: 4px solid #f59e0b; }
     </style>
+    <link href="../assets/css/record-list.css?v=<?= filemtime(__DIR__ . '/../assets/css/record-list.css') ?>" rel="stylesheet">
 </head>
 <body class="bg-gray-50">
 
@@ -522,262 +520,118 @@ $old = fn($key) => htmlspecialchars($_POST[$key] ?? '');
 
         <?php else: ?>
         <!-- Statistics Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8 fade-in">
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-blue-500 hover-scale">
-                <div class="flex items-center justify-between">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-5 mb-6 fade-in">
+            <?php foreach ([
+                ['blue', 'fas fa-user-plus', 'مرضى جدد', $new_patients_count, 'هذا الأسبوع', 'new'],
+                ['green', 'fas fa-heartbeat', 'مرضى نشطين', $active_patients_count, 'زاروا هذا الشهر', 'active'],
+                ['amber', 'fas fa-exclamation-triangle', 'يحتاجون متابعة', $followup_patients_count, 'لم يزوروا منذ 3 شهور', 'followup'],
+            ] as [$tone, $icon, $label, $value, $note, $key]): ?>
+                <a href="?filter=<?= $key ?>" class="edsm-card edsm-stat edsm-tone-<?= $tone ?>">
                     <div>
-                        <p class="text-sm font-medium text-gray-600">مرضى جدد</p>
-                        <p class="text-3xl font-bold text-blue-600"><?= $new_patients_count ?></p>
-                        <p class="text-xs text-gray-500 mt-1">هذا الأسبوع</p>
+                        <div class="edsm-stat-label"><?= $label ?></div>
+                        <div class="edsm-stat-value"><?= (int)$value ?></div>
+                        <div class="edsm-stat-note"><?= $note ?></div>
                     </div>
-                    <div class="bg-blue-100 p-3 rounded-full">
-                        <i class="fas fa-user-plus text-blue-600 text-xl"></i>
-                    </div>
-                </div>
-                <div class="mt-4">
-                    <a href="?filter=new" class="text-blue-600 hover:text-blue-800 text-sm font-medium">
-                        عرض المرضى الجدد <i class="fas fa-arrow-left mr-1"></i>
-                    </a>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-green-500 hover-scale">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">مرضى نشطين</p>
-                        <p class="text-3xl font-bold text-green-600"><?= $active_patients_count ?></p>
-                        <p class="text-xs text-gray-500 mt-1">زاروا هذا الشهر</p>
-                    </div>
-                    <div class="bg-green-100 p-3 rounded-full">
-                        <i class="fas fa-heartbeat text-green-600 text-xl"></i>
-                    </div>
-                </div>
-                <div class="mt-4">
-                    <a href="?filter=active" class="text-green-600 hover:text-green-800 text-sm font-medium">
-                        عرض المرضى النشطين <i class="fas fa-arrow-left mr-1"></i>
-                    </a>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-yellow-500 hover-scale">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">يحتاجون متابعة</p>
-                        <p class="text-3xl font-bold text-yellow-600"><?= $followup_patients_count ?></p>
-                        <p class="text-xs text-gray-500 mt-1">لم يزوروا منذ 3 شهور</p>
-                    </div>
-                    <div class="bg-yellow-100 p-3 rounded-full">
-                        <i class="fas fa-exclamation-triangle text-yellow-600 text-xl"></i>
-                    </div>
-                </div>
-                <div class="mt-4">
-                    <a href="?filter=followup" class="text-yellow-600 hover:text-yellow-800 text-sm font-medium">
-                        عرض المرضى <i class="fas fa-arrow-left mr-1"></i>
-                    </a>
-                </div>
-            </div>
+                    <div class="edsm-stat-icon"><i class="<?= $icon ?>"></i></div>
+                </a>
+            <?php endforeach; ?>
         </div>
 
         <!-- Search and Controls -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-8 fade-in">
-            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                <div class="flex-1 flex flex-col sm:flex-row gap-4">
-                    <!-- Search Form -->
-                    <form method="GET" class="flex-1">
-                        <div class="relative">
-                            <input type="text" 
-                                   name="search" data-live-search autofocus
-                                   value="<?= htmlspecialchars($search) ?>"
-                                   placeholder="البحث بالاسم أو رقم الهاتف..." 
-                                   class="w-full pr-10 pl-4 py-2 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
-                            <button type="submit" title="بحث" aria-label="بحث" class="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-green-600 transition">
-                                <i class="fas fa-search"></i>
-                            </button>
-                            <?php if ($filter): ?>
-                                <input type="hidden" name="filter" value="<?= htmlspecialchars($filter) ?>">
-                            <?php endif; ?>
-                        </div>
-                    </form>
-                </div>
-                
-                <!-- Action Buttons -->
-                <div class="flex gap-4">
-                    <a href="?action=add" class="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg transition flex items-center">
-                        <i class="fas fa-user-plus ml-2"></i>
-                        إضافة مريض جديد
-                    </a>
- 
-                </div>
+        <div class="edsm-card mb-6 fade-in">
+            <div class="flex flex-wrap items-center gap-3">
+                <form method="GET" class="flex-1" style="min-width: 240px;">
+                    <div class="relative">
+                        <input type="text" name="search" data-live-search autofocus value="<?= htmlspecialchars($search) ?>"
+                               placeholder="البحث بالاسم أو رقم الهاتف..." class="edsm-field edsm-field-search">
+                        <button type="submit" title="بحث" aria-label="بحث" class="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-blue-600 transition">
+                            <i class="fas fa-search"></i>
+                        </button>
+                        <?php if ($filter): ?>
+                            <input type="hidden" name="filter" value="<?= htmlspecialchars($filter) ?>">
+                        <?php endif; ?>
+                    </div>
+                </form>
+                <a href="?action=add" class="edsm-btn edsm-btn-lg"><i class="fas fa-user-plus"></i> إضافة مريض جديد</a>
             </div>
         </div>
 
         <!-- Patients List -->
-        <div class="bg-white rounded-lg shadow-lg overflow-hidden fade-in" data-live-region="list">
-            <div class="px-6 py-4 border-b border-gray-200">
-                <div class="flex justify-between items-center">
-                    <h3 class="text-xl font-bold text-gray-800">
-                        <i class="fas fa-list ml-2"></i>
-                        قائمة المرضى
-                    </h3>
-                    <span class="text-sm text-gray-600">
-                        عرض <?= count($patients) ?> من أصل <?= number_format($total_patients) ?> مريض
-                    </span>
-                </div>
+        <section class="edsm-card fade-in" style="padding: 0;" data-live-region="list">
+            <div class="edsm-card-head flex-wrap" style="margin: 0; padding: 16px 20px; border-bottom: 1px solid #EEF2F7;">
+                <h3 class="edsm-card-title"><i class="fas fa-list"></i> قائمة المرضى</h3>
+                <span class="text-sm text-gray-600">عرض <?= count($patients) ?> من أصل <?= number_format($total_patients) ?> مريض</span>
             </div>
-            
-            <div class="divide-y divide-gray-200">
-                <?php if (empty($patients)): ?>
-                    <div class="text-center py-16">
-                        <i class="fas fa-users text-6xl text-gray-300 mb-4"></i>
-                        <h3 class="text-lg font-medium text-gray-900 mb-2">لا توجد مرضى</h3>
-                        <p class="text-gray-600 mb-6">
-                            <?php if ($search || $filter): ?>
-                                لم يتم العثور على مرضى تطابق معايير البحث.
-                            <?php else: ?>
-                                لم يتم إضافة أي مرضى بعد.
-                            <?php endif; ?>
-                        </p>
-                        <a href="?action=add" class="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg transition">
-                            <i class="fas fa-user-plus ml-1"></i>
-                            إضافة أول مريض
-                        </a>
-                    </div>
-                <?php else: ?>
+
+            <?php if (empty($patients)): ?>
+                <div class="edsm-empty">
+                    <div class="edsm-empty-icon"><i class="fas fa-users"></i></div>
+                    <p><?= $search || $filter ? 'لم يتم العثور على مرضى تطابق معايير البحث' : 'لم يتم إضافة أي مرضى بعد' ?></p>
+                    <a href="?action=add" class="edsm-btn edsm-btn-lg"><i class="fas fa-user-plus"></i> إضافة مريض جديد</a>
+                </div>
+            <?php else: ?>
+                <div class="py-1">
                     <?php foreach ($patients as $patient): ?>
                         <?php
                         $is_new = (strtotime($patient['registration_date']) > strtotime('-7 days'));
                         $needs_followup = !$patient['last_visit_date'] || strtotime($patient['last_visit_date']) < strtotime('-90 days');
-                        $card_class = $is_new ? 'new-patient' : ($needs_followup ? 'urgent-patient' : '');
                         ?>
-                        <div class="patient-card p-6 hover:bg-gray-50 <?= $card_class ?>">
-                            <div class="flex items-center justify-between">
-                                <div class="flex-1">
-                                    <div class="flex items-center mb-2">
-                                        <div class="bg-green-100 p-2 rounded-full ml-3">
-                                            <i class="fas fa-user text-green-600"></i>
+                        <article class="record-card <?= $is_new ? 'is-credit' : ($needs_followup ? 'is-wait' : '') ?>">
+                            <div class="bc-main">
+                                <div class="bc-who">
+                                    <span class="bc-avatar" aria-hidden="true"><?= htmlspecialchars(mb_substr(trim($patient['name']), 0, 1)) ?></span>
+                                    <div>
+                                        <div class="bc-name">
+                                            <h4 data-hl><?= htmlspecialchars($patient['name']) ?></h4>
+                                            <?php if ($is_new): ?><span class="bc-badge">جديد</span><?php endif; ?>
+                                            <?php if ($needs_followup): ?><span class="edsm-tag edsm-tag-warning">يحتاج متابعة</span><?php endif; ?>
                                         </div>
-                                        <div>
-                                            <h4 class="text-lg font-semibold text-gray-900">
-                                                <span data-hl><?= htmlspecialchars($patient['name']) ?></span>
-                                                <?php if ($is_new): ?>
-                                                    <span class="bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded-full mr-2">جديد</span>
-                                                <?php endif; ?>
-                                                <?php if ($needs_followup): ?>
-                                                    <span class="bg-yellow-100 text-yellow-800 text-xs px-2 py-1 rounded-full mr-2">يحتاج متابعة</span>
-                                                <?php endif; ?>
-                                            </h4>
-                                            <div class="flex items-center text-sm text-gray-600 mt-1">
-                                                <i class="fas fa-phone ml-1"></i>
-                                                <a href="tel:<?= $patient['phone'] ?>" class="text-green-600 hover:text-green-800 ml-4" data-hl>
-                                                    <?= $patient['phone'] ?>
-                                                </a>
-                                                <i class="fas fa-birthday-cake ml-1"></i>
-                                                <span class="ml-4"><?= $patient['age'] ?> سنة</span>
-                                                <i class="fas fa-<?= $patient['gender'] === 'male' ? 'mars' : 'venus' ?> ml-1"></i>
-                                                <span><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></span>
-                                            </div>
-                                        </div>
+                                        <ul class="bc-meta">
+                                            <li><i class="fas fa-phone"></i> <a href="tel:<?= htmlspecialchars($patient['phone']) ?>" dir="ltr" data-hl><?= htmlspecialchars($patient['phone']) ?></a></li>
+                                            <?php if ($patient['age']): ?><li><?= (int)$patient['age'] ?> سنة</li><?php endif; ?>
+                                            <li><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></li>
+                                        </ul>
                                     </div>
-                                    
-                                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4 text-sm">
-                                        <div class="text-gray-600">
-                                            <i class="fas fa-calendar-plus text-blue-500 ml-1"></i>
-                                            <strong>تاريخ التسجيل:</strong>
-                                            <?= date('d/m/Y', strtotime($patient['registration_date'])) ?>
-                                        </div>
-                                        <div class="text-gray-600">
-                                            <i class="fas fa-calendar-check text-green-500 ml-1"></i>
-                                            <strong>آخر زيارة:</strong>
-                                            <?= $patient['last_visit_date'] ? date('d/m/Y', strtotime($patient['last_visit_date'])) : 'لم يزر بعد' ?>
-                                        </div>
-                                        <div class="text-gray-600">
-                                            <i class="fas fa-chart-line text-purple-500 ml-1"></i>
-                                            <strong>عدد الزيارات:</strong>
-                                            <?= $patient['total_visits'] ?>
-                                        </div>
-                                    </div>
-                                    
-                                    <?php if ($patient['medical_history'] || $patient['allergies']): ?>
-                                        <div class="mt-4 p-3 bg-red-50 border-r-4 border-red-300 rounded">
-                                            <div class="flex items-start">
-                                                <i class="fas fa-exclamation-triangle text-red-600 mt-0.5 ml-2"></i>
-                                                <div class="text-sm">
-                                                    <?php if ($patient['medical_history']): ?>
-                                                        <div class="text-red-800">
-                                                            <strong>التاريخ المرضي (أمراض مزمنة - الأدوية - الحساسية - عمليات جراحية سابقة):</strong>
-                                                            <?= htmlspecialchars($patient['medical_history']) ?>
-                                                        </div>
-                                                    <?php endif; ?>
- 
-                                                </div>
-                                            </div>
-                                        </div>
-                                    <?php endif; ?>
                                 </div>
-                                
-                                <div class="flex flex-col space-y-2 mr-4">
-                                    <a href="patient_details.php?id=<?= $patient['id'] ?>" 
-                                       class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center">
-                                        <i class="fas fa-eye ml-1"></i>
-                                        عرض التفاصيل
-                                    </a>
-                                    
-                                    <a href="appointments.php?action=add&patient_id=<?= $patient['id'] ?>" 
-                                       class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center">
-                                        <i class="fas fa-calendar-plus ml-1"></i>
-                                        حجز موعد
-                                    </a>
-                                    
-                                    <a href="waiting_list.php?action=add&patient_id=<?= $patient['id'] ?>" 
-                                       class="bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center">
-                                        <i class="fas fa-clock ml-1"></i>
-                                        إضافة للانتظار
-                                    </a>
-                                    
-                                    <a href="?action=edit&id=<?= $patient['id'] ?>" 
-                                       class="bg-purple-500 hover:bg-purple-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center">
-                                        <i class="fas fa-edit ml-1"></i>
-                                        تعديل
-                                    </a>
+
+                                <div class="bc-summary">
+                                    <dl class="bc-money is-text">
+                                        <div><dt>تاريخ التسجيل</dt><dd><b class="edsm-num"><?= date('d/m/Y', strtotime($patient['registration_date'])) ?></b></dd></div>
+                                        <div><dt>آخر زيارة</dt><dd><?= $patient['last_visit_date'] ? '<b class="edsm-num">' . date('d/m/Y', strtotime($patient['last_visit_date'])) . '</b>' : 'لم يزر بعد' ?></dd></div>
+                                        <div><dt>عدد الزيارات</dt><dd><b class="edsm-num"><?= (int)$patient['total_visits'] ?></b></dd></div>
+                                    </dl>
                                 </div>
                             </div>
-                        </div>
+
+                            <?php if ($patient['medical_history']): ?>
+                                <div class="bc-note is-red"><i class="fas fa-exclamation-triangle"></i><span><strong>التاريخ المرضي (أمراض مزمنة - الأدوية - الحساسية - عمليات جراحية سابقة):</strong> <?= htmlspecialchars($patient['medical_history']) ?></span></div>
+                            <?php endif; ?>
+
+                            <footer class="bc-foot">
+                                <div class="bc-actions">
+                                    <a href="patient_details.php?id=<?= $patient['id'] ?>" class="bc-btn is-primary"><i class="fas fa-eye"></i> عرض التفاصيل</a>
+                                    <a href="appointments.php?action=add&patient_id=<?= $patient['id'] ?>" class="bc-btn is-green"><i class="fas fa-calendar-plus"></i> حجز موعد</a>
+                                    <a href="waiting_list.php?action=add&patient_id=<?= $patient['id'] ?>" class="bc-btn is-amber"><i class="fas fa-clock"></i> إضافة للانتظار</a>
+                                    <a href="?action=edit&id=<?= $patient['id'] ?>" class="bc-btn"><i class="fas fa-edit"></i> تعديل</a>
+                                </div>
+                            </footer>
+                        </article>
                     <?php endforeach; ?>
-                <?php endif; ?>
-            </div>
-        </div>
+                </div>
+            <?php endif; ?>
+        </section>
 
         <!-- Pagination -->
         <div data-live-region="pages">
         <?php if ($total_pages > 1): ?>
-            <div class="mt-8 flex justify-center fade-in">
-                <nav class="flex items-center space-x-2 space-x-reverse">
-                    <?php if ($page > 1): ?>
-                        <a href="?page=<?= $page - 1 ?><?= $search ? '&search=' . urlencode($search) : '' ?><?= $filter ? '&filter=' . $filter : '' ?>" 
-                           class="bg-white border border-gray-300 text-gray-500 hover:bg-gray-50 px-3 py-2 rounded-lg transition">
-                            <i class="fas fa-chevron-right"></i>
-                        </a>
-                    <?php endif; ?>
-                    
+            <?php $page_url = fn($n) => htmlspecialchars('?' . http_build_query(array_filter(['page' => $n, 'search' => $search, 'filter' => $filter], fn($v) => (string)$v !== ''))); ?>
+            <div class="mt-6 flex justify-center fade-in">
+                <nav class="edsm-pagination" aria-label="الصفحات">
+                    <a href="<?= $page_url($page - 1) ?>" class="<?= $page <= 1 ? 'is-disabled' : '' ?>" aria-label="السابق"><i class="fas fa-chevron-right"></i></a>
                     <?php for ($i = max(1, $page - 2); $i <= min($total_pages, $page + 2); $i++): ?>
-                        <?php if ($i == $page): ?>
-                            <span class="bg-green-500 text-white px-4 py-2 rounded-lg font-medium">
-                                <?= $i ?>
-                            </span>
-                        <?php else: ?>
-                            <a href="?page=<?= $i ?><?= $search ? '&search=' . urlencode($search) : '' ?><?= $filter ? '&filter=' . $filter : '' ?>" 
-                               class="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg transition">
-                                <?= $i ?>
-                            </a>
-                        <?php endif; ?>
+                        <a href="<?= $page_url($i) ?>" class="edsm-num <?= $i == $page ? 'active' : '' ?>"><?= $i ?></a>
                     <?php endfor; ?>
-                    
-                    <?php if ($page < $total_pages): ?>
-                        <a href="?page=<?= $page + 1 ?><?= $search ? '&search=' . urlencode($search) : '' ?><?= $filter ? '&filter=' . $filter : '' ?>" 
-                           class="bg-white border border-gray-300 text-gray-500 hover:bg-gray-50 px-3 py-2 rounded-lg transition">
-                            <i class="fas fa-chevron-left"></i>
-                        </a>
-                    <?php endif; ?>
+                    <a href="<?= $page_url($page + 1) ?>" class="<?= $page >= $total_pages ? 'is-disabled' : '' ?>" aria-label="التالي"><i class="fas fa-chevron-left"></i></a>
                 </nav>
             </div>
         <?php endif; ?>

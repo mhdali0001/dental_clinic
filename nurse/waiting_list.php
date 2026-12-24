@@ -153,111 +153,53 @@ $currentPage = 'waiting_list';
 
 // دالة لعرض بطاقة المريض
 function renderPatientCard($patient, $position, $priority) {
-    $priority_classes = [
-        'emergency' => 'border-red-200 emergency-blink',
-        'urgent' => 'border-yellow-200 bg-yellow-50',
-        'normal' => 'border-green-200 bg-green-50'
-    ];
-    
-    $priority_badges = [
-        'emergency' => 'bg-red-500 text-white',
-        'urgent' => 'bg-yellow-500 text-white',
-        'normal' => 'bg-green-500 text-white'
-    ];
-    
-    $priority_texts = [
-        'emergency' => 'طارئ',
-        'urgent' => 'مستعجل',
-        'normal' => 'عادي'
-    ];
-    
-    $waiting_time = getWaitingTime($patient['arrival_time']);
-    
+    $tone = ['emergency' => 'is-due', 'urgent' => 'is-wait', 'normal' => 'is-clear'][$priority];
+    $next_priority = ['emergency' => 'urgent', 'urgent' => 'normal', 'normal' => 'emergency'][$priority];
+    $phone = htmlspecialchars($patient['phone'] ?? '');
+
     $html = '
-    <div class="patient-card border rounded-lg p-4 ' . $priority_classes[$priority] . '">
-        <div class="flex justify-between items-start mb-3">
-            <div class="flex-1">
-                <div class="flex items-center mb-2">
-                    <span class="bg-white text-gray-800 text-xs font-bold px-2 py-1 rounded-full ml-2">#' . $position . '</span>
-                    <h6 class="font-semibold text-gray-800">' . htmlspecialchars($patient['patient_name']) . '</h6>
-                </div>
-                <div class="text-sm text-gray-600 space-y-1">
-                    <p class="flex items-center">
-                        <i class="fas fa-phone text-gray-500 ml-1"></i>
-                        <a href="tel:' . $patient['phone'] . '" class="text-green-600 hover:text-green-800">' . $patient['phone'] . '</a>
-                    </p>
-                    <p class="flex items-center">
-                        <i class="fas fa-clock text-gray-500 ml-1"></i>
-                        انتظار: ' . $waiting_time . '
-                    </p>
-                    <p class="flex items-center">
-                        <i class="fas fa-user text-gray-500 ml-1"></i>
-                        ' . $patient['age'] . ' سنة - ' . ($patient['gender'] === 'male' ? 'ذكر' : 'أنثى') . '
-                    </p>
-                </div>
-            </div>
-            <div class="text-left">
-                <span class="' . $priority_badges[$priority] . ' text-xs px-2 py-1 rounded-full font-medium">
-                    ' . $priority_texts[$priority] . '
-                </span>
+    <article class="record-card ' . $tone . '">
+        <div class="bc-who">
+            <span class="bc-avatar edsm-num" aria-hidden="true">' . $position . '</span>
+            <div>
+                <div class="bc-name"><h4>' . htmlspecialchars($patient['patient_name']) . '</h4></div>
+                <ul class="bc-meta">
+                    <li><i class="fas fa-phone"></i> <a href="tel:' . $phone . '" dir="ltr">' . $phone . '</a></li>
+                    <li><i class="fas fa-clock"></i> انتظار: ' . getWaitingTime($patient['arrival_time']) . '</li>
+                    <li>' . ($patient['age'] ? (int)$patient['age'] . ' سنة - ' : '') . ($patient['gender'] === 'male' ? 'ذكر' : 'أنثى') . '</li>
+                </ul>
             </div>
         </div>';
-        
+
     // Medical alerts
     if ($patient['medical_history'] || $patient['allergies']) {
-        $html .= '
-        <div class="bg-red-50 border-r-2 border-red-300 p-2 mb-3">
-            <p class="text-xs text-red-800">
-                <i class="fas fa-exclamation-triangle ml-1"></i>
-                <strong>تنبيه طبي:</strong>';
-        
+        $alert = [];
         if ($patient['allergies']) {
-            $html .= ' حساسية: ' . htmlspecialchars($patient['allergies']);
+            $alert[] = 'حساسية: ' . htmlspecialchars($patient['allergies']);
         }
         if ($patient['medical_history']) {
-            $html .= ($patient['allergies'] ? ' | ' : '') . htmlspecialchars(mb_substr($patient['medical_history'], 0, 30)) . (mb_strlen($patient['medical_history']) > 30 ? '...' : '');
+            $alert[] = htmlspecialchars(mb_substr($patient['medical_history'], 0, 30)) . (mb_strlen($patient['medical_history']) > 30 ? '...' : '');
         }
-        
-        $html .= '
-            </p>
-        </div>';
+        $html .= '<div class="bc-note is-red"><i class="fas fa-exclamation-triangle"></i><span><strong>تنبيه طبي:</strong> ' . implode(' | ', $alert) . '</span></div>';
     }
-    
+
     // Notes
     if ($patient['notes']) {
-        $html .= '
-        <div class="bg-blue-50 border-r-2 border-blue-300 p-2 mb-3">
-            <p class="text-xs text-blue-800">
-                <i class="fas fa-sticky-note ml-1"></i>
-                ' . htmlspecialchars($patient['notes']) . '
-            </p>
-        </div>';
+        $html .= '<div class="bc-note"><i class="fas fa-sticky-note"></i><span>' . htmlspecialchars($patient['notes']) . '</span></div>';
     }
-    
+
     // Action buttons
     $html .= '
-        <div class="flex flex-wrap gap-2 mt-3">
-            <a href="?action=call&id=' . $patient['id'] . '" 
-               class="flex-1 bg-green-500 hover:bg-green-600 text-white text-xs px-3 py-2 rounded transition text-center">
-                <i class="fas fa-volume-up ml-1"></i>
-                استدعاء
-            </a>
-            <a href="?action=change_priority&id=' . $patient['id'] . '&priority=' . ($priority === 'emergency' ? 'urgent' : ($priority === 'urgent' ? 'normal' : 'emergency')) . '" 
-               class="bg-blue-500 hover:bg-blue-600 text-white text-xs px-2 py-2 rounded transition">
-                <i class="fas fa-sort ml-1"></i>
-            </a>
-            <a href="patient_details.php?id=' . $patient['patient_id'] . '" 
-               class="bg-purple-500 hover:bg-purple-600 text-white text-xs px-2 py-2 rounded transition">
-                <i class="fas fa-eye ml-1"></i>
-            </a>
-            <a href="?action=remove&id=' . $patient['id'] . '" 
-               onclick="return confirm(\'هل أنت متأكد من حذف هذا المريض من قائمة الانتظار؟\')"
-               class="bg-red-500 hover:bg-red-600 text-white text-xs px-2 py-2 rounded transition">
-                <i class="fas fa-trash ml-1"></i>
-            </a>
-        </div>
-    </div>';
-    
+        <footer class="bc-foot">
+            <div class="bc-actions">
+                <a href="?action=call&id=' . $patient['id'] . '" class="bc-btn is-primary"><i class="fas fa-volume-up"></i> استدعاء</a>
+                <a href="patient_details.php?id=' . $patient['patient_id'] . '" class="bc-btn" title="ملف المريض"><i class="fas fa-user"></i> الملف</a>
+                <a href="?action=change_priority&id=' . $patient['id'] . '&priority=' . $next_priority . '" class="bc-btn" title="تغيير الأولوية"><i class="fas fa-sort"></i> الأولوية</a>
+                <a href="?action=remove&id=' . $patient['id'] . '" onclick="return confirm(\'هل أنت متأكد من حذف هذا المريض من قائمة الانتظار؟\')" class="bc-btn is-red"><i class="fas fa-trash"></i> حذف</a>
+            </div>
+        </footer>
+    </article>';
+
     return $html;
 }
 
@@ -283,14 +225,7 @@ function getWaitingTime($arrival_time) {
     <title>قائمة الانتظار - عيادة الأسنان</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        .fade-in { animation: fadeIn 0.5s ease-in; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
-        .emergency-blink { animation: blink 1s infinite; }
-        @keyframes blink { 0%, 50% { background-color: #ef4444; } 51%, 100% { background-color: #dc2626; } }
-        .pulse-ring { animation: pulse-ring 2s cubic-bezier(0.455, 0.03, 0.515, 0.955) infinite; }
-        @keyframes pulse-ring { 0% { transform: scale(0.33); } 40%, 50% { opacity: 1; } 100% { opacity: 0; transform: scale(1.2); } }
-    </style>
+    <link href="../assets/css/record-list.css?v=<?= filemtime(__DIR__ . '/../assets/css/record-list.css') ?>" rel="stylesheet">
 </head>
 <body class="bg-gray-50">
 
@@ -313,191 +248,104 @@ function getWaitingTime($arrival_time) {
             </div>
         <?php endif; ?>
 
-        <!-- Quick Actions and Statistics -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-8 fade-in">
-            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-                <!-- Statistics -->
-                <div class="grid grid-cols-4 gap-4 flex-1">
-                    <div class="bg-red-50 border border-red-200 rounded-lg p-4 text-center">
-                        <div class="flex items-center justify-center mb-2">
-                            <div class="bg-red-100 p-2 rounded-full">
-                                <i class="fas fa-exclamation-triangle text-red-600"></i>
-                            </div>
-                        </div>
-                        <div class="text-2xl font-bold text-red-600 <?= $emergency_count > 0 ? 'pulse-ring' : '' ?>"><?= $emergency_count ?></div>
-                        <div class="text-sm text-red-600">حالات طارئة</div>
+        <!-- Statistics -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 mb-6 fade-in">
+            <?php foreach ([
+                ['red', 'fas fa-exclamation-triangle', 'حالات طارئة', $emergency_count],
+                ['amber', 'fas fa-exclamation', 'حالات مستعجلة', $urgent_count],
+                ['green', 'fas fa-check-circle', 'حالات عادية', $normal_count],
+                ['blue', 'fas fa-users', 'إجمالي المنتظرين', $total_waiting],
+            ] as [$tone, $icon, $label, $value]): ?>
+                <div class="edsm-card edsm-stat edsm-tone-<?= $tone ?>">
+                    <div>
+                        <div class="edsm-stat-label"><?= $label ?></div>
+                        <div class="edsm-stat-value"><?= (int)$value ?></div>
                     </div>
-                    
-                    <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-center">
-                        <div class="flex items-center justify-center mb-2">
-                            <div class="bg-yellow-100 p-2 rounded-full">
-                                <i class="fas fa-exclamation text-yellow-600"></i>
-                            </div>
-                        </div>
-                        <div class="text-2xl font-bold text-yellow-600"><?= $urgent_count ?></div>
-                        <div class="text-sm text-yellow-600">حالات مستعجلة</div>
-                    </div>
-                    
-                    <div class="bg-green-50 border border-green-200 rounded-lg p-4 text-center">
-                        <div class="flex items-center justify-center mb-2">
-                            <div class="bg-green-100 p-2 rounded-full">
-                                <i class="fas fa-check-circle text-green-600"></i>
-                            </div>
-                        </div>
-                        <div class="text-2xl font-bold text-green-600"><?= $normal_count ?></div>
-                        <div class="text-sm text-green-600">حالات عادية</div>
-                    </div>
-                    
-                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 text-center">
-                        <div class="flex items-center justify-center mb-2">
-                            <div class="bg-blue-100 p-2 rounded-full">
-                                <i class="fas fa-users text-blue-600"></i>
-                            </div>
-                        </div>
-                        <div class="text-2xl font-bold text-blue-600"><?= $total_waiting ?></div>
-                        <div class="text-sm text-blue-600">إجمالي المنتظرين</div>
-                    </div>
+                    <div class="edsm-stat-icon"><i class="<?= $icon ?>"></i></div>
                 </div>
-                
-                <!-- Action Buttons -->
-                <div class="flex flex-col sm:flex-row gap-4">
-                    <?php if ($total_waiting > 0): ?>
-                        <a href="?action=call&id=<?= $waiting_list[0]['id'] ?? '' ?>" 
-                           class="bg-blue-500 hover:bg-blue-600 text-white px-6 py-3 rounded-lg transition flex items-center justify-center">
-                            <i class="fas fa-volume-up ml-2"></i>
-                            استدعاء التالي
-                        </a>
-                    <?php endif; ?>
-                    
-                    <a href="?action=add<?= $preselected_patient ? '&patient_id=' . $preselected_patient : '' ?>" 
-                       class="bg-green-500 hover:bg-green-600 text-white px-6 py-3 rounded-lg transition flex items-center justify-center">
-                        <i class="fas fa-plus ml-2"></i>
-                        إضافة للانتظار
+            <?php endforeach; ?>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="edsm-card mb-6 fade-in">
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="?action=add<?= $preselected_patient ? '&patient_id=' . $preselected_patient : '' ?>" class="edsm-btn edsm-btn-teal edsm-btn-lg">
+                    <i class="fas fa-plus"></i> إضافة للانتظار
+                </a>
+                <?php if ($total_waiting > 0): ?>
+                    <a href="?action=call&id=<?= $waiting_list[0]['id'] ?? '' ?>" class="edsm-btn edsm-btn-lg">
+                        <i class="fas fa-volume-up"></i> استدعاء التالي
                     </a>
-                    
-                    <?php if ($total_waiting > 0): ?>
-                        <a href="?action=clear_all&confirm=1" 
-                           onclick="return confirm('هل أنت متأكد من مسح جميع قائمة الانتظار؟\nهذا الإجراء لا يمكن التراجع عنه.')"
-                           class="bg-red-500 hover:bg-red-600 text-white px-4 py-3 rounded-lg transition flex items-center justify-center">
-                            <i class="fas fa-trash ml-2"></i>
-                            مسح الكل
-                        </a>
-                    <?php endif; ?>
-                    
-                    <button onclick="window.print()" class="bg-gray-500 hover:bg-gray-600 text-white px-4 py-3 rounded-lg transition">
-                        <i class="fas fa-print"></i>
-                    </button>
-                </div>
+                <?php endif; ?>
+                <button type="button" onclick="window.print()" class="edsm-btn edsm-btn-ghost edsm-btn-lg" style="margin-inline-start: auto;" title="طباعة" aria-label="طباعة"><i class="fas fa-print"></i></button>
+                <?php if ($total_waiting > 0): ?>
+                    <a href="?action=clear_all&confirm=1" onclick="return confirm('هل أنت متأكد من مسح جميع قائمة الانتظار؟\nهذا الإجراء لا يمكن التراجع عنه.')" class="edsm-btn edsm-btn-outline-red edsm-btn-lg">
+                        <i class="fas fa-trash"></i> مسح الكل
+                    </a>
+                <?php endif; ?>
             </div>
         </div>
 
         <!-- Add to Waiting List Form -->
         <?php if ($action === 'add'): ?>
-            <div class="bg-white rounded-lg shadow-lg p-8 mb-8 fade-in">
-                <div class="flex justify-between items-center mb-6">
-                    <h3 class="text-2xl font-bold text-gray-800">
-                        <i class="fas fa-plus text-green-600 ml-2"></i>
-                        إضافة مريض لقائمة الانتظار
-                    </h3>
-                    <a href="?" class="text-gray-400 hover:text-gray-600">
-                        <i class="fas fa-times text-2xl"></i>
-                    </a>
+            <div class="edsm-card mb-6 fade-in">
+                <div class="edsm-card-head">
+                    <h3 class="edsm-card-title"><i class="fas fa-plus"></i> إضافة مريض لقائمة الانتظار</h3>
+                    <a href="?" class="edsm-icon-action" aria-label="إغلاق"><i class="fas fa-times"></i></a>
                 </div>
-                
-                <form method="POST" class="space-y-6">
+
+                <form method="POST">
                     <input type="hidden" name="action" value="add">
-                    
+
                     <!-- Patient Selection -->
-                    <div>
-                        <label for="waitingPatientSearch" class="block text-gray-700 font-semibold mb-2">المريض *</label>
-                        <select name="patient_id" id="waitingPatientSelect" required
-                                class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
-                            <option value="">اختر مريض...</option>
-                            <?php foreach ($patients_list as $patient): ?>
-                                <option value="<?= $patient['id'] ?>" data-name="<?= htmlspecialchars($patient['name']) ?>"
-                                        data-phone="<?= htmlspecialchars($patient['phone'] ?? '') ?>" <?= $preselected_patient == $patient['id'] ? 'selected' : '' ?>>
-                                    <?= htmlspecialchars($patient['name']) ?> - <?= htmlspecialchars($patient['phone'] ?? '') ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                        <?php if (empty($patients_list)): ?>
-                            <p class="text-red-600 text-sm mt-1">
-                                لا توجد مرضى مسجلين. 
-                                <a href="patients.php?action=add" class="underline">إضافة مريض جديد</a>
-                            </p>
-                        <?php endif; ?>
-                    </div>
-                    
+                    <label for="waitingPatientSearch" class="edsm-label">المريض *</label>
+                    <select name="patient_id" id="waitingPatientSelect" required class="edsm-field">
+                        <option value="">اختر مريض...</option>
+                        <?php foreach ($patients_list as $patient): ?>
+                            <option value="<?= $patient['id'] ?>" data-name="<?= htmlspecialchars($patient['name']) ?>"
+                                    data-phone="<?= htmlspecialchars($patient['phone'] ?? '') ?>" <?= $preselected_patient == $patient['id'] ? 'selected' : '' ?>>
+                                <?= htmlspecialchars($patient['name']) ?> - <?= htmlspecialchars($patient['phone'] ?? '') ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <?php if (empty($patients_list)): ?>
+                        <p class="text-red-600 text-sm mt-1">
+                            لا توجد مرضى مسجلين.
+                            <a href="patients.php?action=add" class="underline">إضافة مريض جديد</a>
+                        </p>
+                    <?php endif; ?>
+
                     <!-- Priority Selection -->
-                    <div>
-                        <label class="block text-gray-700 font-semibold mb-2">الأولوية *</label>
-                        <div class="space-y-3">
-                            <label class="flex items-center p-4 border rounded-lg cursor-pointer hover:bg-gray-50 transition">
-                                <input type="radio" name="priority" value="normal" checked class="text-green-500 ml-3">
-                                <div class="flex items-center">
-                                    <span class="text-2xl ml-3">🟢</span>
-                                    <div>
-                                        <div class="font-medium text-gray-900">عادي</div>
-                                        <div class="text-sm text-gray-600">حالة روتينية - الأولوية الطبيعية</div>
-                                    </div>
-                                </div>
+                    <div class="edsm-label mt-4">الأولوية *</div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <?php foreach ([
+                            ['normal', '🟢', 'عادي', 'حالة روتينية - الأولوية الطبيعية'],
+                            ['urgent', '🟡', 'مستعجل', 'يحتاج اهتمام سريع - أولوية متوسطة'],
+                            ['emergency', '🔴', 'طارئ', 'حالة طوارئ فورية - أولوية قصوى'],
+                        ] as [$value, $dot, $label, $hint]): ?>
+                            <label class="edsm-row cursor-pointer" style="justify-content: flex-start;">
+                                <input type="radio" name="priority" value="<?= $value ?>" <?= $value === 'normal' ? 'checked' : '' ?>>
+                                <span><?= $dot ?></span>
+                                <span>
+                                    <span class="edsm-row-title block"><?= $label ?></span>
+                                    <span class="edsm-row-meta block"><?= $hint ?></span>
+                                </span>
                             </label>
-                            
-                            <label class="flex items-center p-4 border rounded-lg cursor-pointer hover:bg-yellow-50 transition">
-                                <input type="radio" name="priority" value="urgent" class="text-yellow-500 ml-3">
-                                <div class="flex items-center">
-                                    <span class="text-2xl ml-3">🟡</span>
-                                    <div>
-                                        <div class="font-medium text-gray-900">مستعجل</div>
-                                        <div class="text-sm text-gray-600">يحتاج اهتمام سريع - أولوية متوسطة</div>
-                                    </div>
-                                </div>
-                            </label>
-                            
-                            <label class="flex items-center p-4 border rounded-lg cursor-pointer hover:bg-red-50 transition">
-                                <input type="radio" name="priority" value="emergency" class="text-red-500 ml-3">
-                                <div class="flex items-center">
-                                    <span class="text-2xl ml-3">🔴</span>
-                                    <div>
-                                        <div class="font-medium text-gray-900">طارئ</div>
-                                        <div class="text-sm text-gray-600">حالة طوارئ فورية - أولوية قصوى</div>
-                                    </div>
-                                </div>
-                            </label>
-                        </div>
+                        <?php endforeach; ?>
                     </div>
-                    
+
                     <!-- Notes -->
-                    <div>
-                        <label class="block text-gray-700 font-semibold mb-2">ملاحظات (اختياري)</label>
-                        <textarea name="notes" 
-                                  class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent" 
-                                  rows="3" 
-                                  placeholder="أي ملاحظات حول حالة المريض أو سبب الزيارة..."></textarea>
+                    <label for="waitingNotes" class="edsm-label mt-4">ملاحظات (اختياري)</label>
+                    <textarea name="notes" id="waitingNotes" rows="3" class="edsm-field" style="height: auto; padding: 10px 12px;" placeholder="أي ملاحظات حول حالة المريض أو سبب الزيارة..."></textarea>
+
+                    <div class="edsm-booking-summary mt-4">
+                        <i class="fas fa-info-circle"></i>
+                        <span>يُرتَّب المرضى حسب الأولوية ثم وقت الوصول: الطارئة أولاً، ثم المستعجلة، ثم العادية.</span>
                     </div>
-                    
-                    <!-- Information Box -->
-                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                        <div class="flex items-start">
-                            <i class="fas fa-info-circle text-blue-600 mt-0.5 ml-2"></i>
-                            <div class="text-sm text-blue-800">
-                                <p class="font-semibold mb-1">معلومة مهمة:</p>
-                                <p>سيتم ترتيب المرضى حسب الأولوية ووقت الوصول. الحالات الطارئة لها الأولوية الأولى، تليها الحالات المستعجلة، ثم الحالات العادية.</p>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <!-- Submit Buttons -->
-                    <div class="flex space-x-4 space-x-reverse pt-4">
-                        <button type="submit" 
-                                class="flex-1 bg-green-500 hover:bg-green-600 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center">
-                            <i class="fas fa-plus ml-2"></i>
-                            إضافة للقائمة
-                        </button>
-                        <a href="?" 
-                           class="flex-1 bg-gray-300 hover:bg-gray-400 text-gray-700 font-semibold py-3 px-4 rounded-lg transition duration-200 text-center">
-                            إلغاء
-                        </a>
+
+                    <div class="flex flex-wrap gap-3 mt-4">
+                        <button type="submit" class="edsm-btn edsm-btn-navy edsm-btn-lg"><i class="fas fa-plus"></i> إضافة للقائمة</button>
+                        <a href="?" class="edsm-btn edsm-btn-ghost edsm-btn-lg">إلغاء</a>
                     </div>
                 </form>
             </div>
@@ -505,100 +353,40 @@ function getWaitingTime($arrival_time) {
 
         <!-- Waiting Lists by Priority -->
         <?php if (empty($waiting_list)): ?>
-            <div class="bg-white rounded-lg shadow-lg p-16 text-center fade-in">
-                <i class="fas fa-clock text-6xl text-gray-300 mb-6"></i>
-                <h3 class="text-2xl font-bold text-gray-900 mb-4">لا توجد مرضى في قائمة الانتظار</h3>
-                <p class="text-gray-600 mb-8">قائمة الانتظار فارغة حالياً. يمكنك إضافة مرضى جدد للانتظار.</p>
-                <a href="?action=add" class="bg-green-500 hover:bg-green-600 text-white px-8 py-3 rounded-lg transition">
-                    <i class="fas fa-plus ml-2"></i>
-                    إضافة أول مريض للانتظار
-                </a>
+            <div class="edsm-card edsm-empty fade-in">
+                <div class="edsm-empty-icon"><i class="fas fa-clock"></i></div>
+                <p>قائمة الانتظار فارغة حالياً</p>
+                <a href="?action=add" class="edsm-btn edsm-btn-lg"><i class="fas fa-plus"></i> إضافة أول مريض للانتظار</a>
             </div>
         <?php else: ?>
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 fade-in">
-                <!-- Emergency Patients -->
-                <div class="bg-white rounded-lg shadow-lg overflow-hidden">
-                    <div class="bg-red-500 text-white px-6 py-4">
-                        <h4 class="text-lg font-bold flex items-center">
-                            <i class="fas fa-exclamation-triangle ml-2"></i>
-                            🔴 حالات طارئة
-                            <?php if ($emergency_count > 0): ?>
-                                <span class="bg-red-700 text-white text-sm px-2 py-1 rounded-full mr-2"><?= $emergency_count ?></span>
-                            <?php endif; ?>
-                        </h4>
-                        <p class="text-red-100 text-sm">الأولوية القصوى - معالجة فورية</p>
-                    </div>
-                    <div class="p-6 max-h-96 overflow-y-auto">
-                        <?php if (empty($emergency_patients)): ?>
-                            <div class="text-center py-8 text-gray-500">
-                                <i class="fas fa-check-circle text-4xl mb-4 opacity-50"></i>
-                                <p class="text-sm">لا توجد حالات طارئة</p>
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start fade-in">
+                <?php foreach ([
+                    ['emergency', '🔴 حالات طارئة', 'الأولوية القصوى - معالجة فورية', 'لا توجد حالات طارئة', $emergency_patients],
+                    ['urgent', '🟡 حالات مستعجلة', 'تحتاج اهتمام سريع', 'لا توجد حالات مستعجلة', $urgent_patients],
+                    ['normal', '🟢 حالات عادية', 'مواعيد روتينية', 'لا توجد حالات عادية', $normal_patients],
+                ] as [$priority, $title, $hint, $empty, $group]): ?>
+                    <section class="edsm-card" style="padding: 0;">
+                        <div class="edsm-card-head" style="margin: 0; padding: 14px 18px; border-bottom: 1px solid #EEF2F7;">
+                            <div>
+                                <h4 class="edsm-card-title" style="font-size: 16px;"><?= $title ?></h4>
+                                <div class="edsm-row-meta"><?= $hint ?></div>
+                            </div>
+                            <span class="edsm-chip edsm-num"><?= count($group) ?></span>
+                        </div>
+                        <?php if (empty($group)): ?>
+                            <div class="edsm-empty">
+                                <div class="edsm-empty-icon"><i class="fas fa-check-circle"></i></div>
+                                <p><?= $empty ?></p>
                             </div>
                         <?php else: ?>
-                            <div class="space-y-4">
-                                <?php foreach ($emergency_patients as $index => $patient): ?>
-                                    <?= renderPatientCard($patient, $index + 1, 'emergency') ?>
+                            <div class="py-1 overflow-y-auto" style="max-height: 34rem;">
+                                <?php $position = 0; foreach ($group as $patient): ?>
+                                    <?= renderPatientCard($patient, ++$position, $priority) ?>
                                 <?php endforeach; ?>
                             </div>
                         <?php endif; ?>
-                    </div>
-                </div>
-
-                <!-- Urgent Patients -->
-                <div class="bg-white rounded-lg shadow-lg overflow-hidden">
-                    <div class="bg-yellow-500 text-white px-6 py-4">
-                        <h4 class="text-lg font-bold flex items-center">
-                            <i class="fas fa-exclamation ml-2"></i>
-                            🟡 حالات مستعجلة
-                            <?php if ($urgent_count > 0): ?>
-                                <span class="bg-yellow-700 text-white text-sm px-2 py-1 rounded-full mr-2"><?= $urgent_count ?></span>
-                            <?php endif; ?>
-                        </h4>
-                        <p class="text-yellow-100 text-sm">تحتاج اهتمام سريع</p>
-                    </div>
-                    <div class="p-6 max-h-96 overflow-y-auto">
-                        <?php if (empty($urgent_patients)): ?>
-                            <div class="text-center py-8 text-gray-500">
-                                <i class="fas fa-check-circle text-4xl mb-4 opacity-50"></i>
-                                <p class="text-sm">لا توجد حالات مستعجلة</p>
-                            </div>
-                        <?php else: ?>
-                            <div class="space-y-4">
-                                <?php foreach ($urgent_patients as $index => $patient): ?>
-                                    <?= renderPatientCard($patient, $index + 1, 'urgent') ?>
-                                <?php endforeach; ?>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
-
-                <!-- Normal Patients -->
-                <div class="bg-white rounded-lg shadow-lg overflow-hidden">
-                    <div class="bg-green-500 text-white px-6 py-4">
-                        <h4 class="text-lg font-bold flex items-center">
-                            <i class="fas fa-check-circle ml-2"></i>
-                            🟢 حالات عادية
-                            <?php if ($normal_count > 0): ?>
-                                <span class="bg-green-700 text-white text-sm px-2 py-1 rounded-full mr-2"><?= $normal_count ?></span>
-                            <?php endif; ?>
-                        </h4>
-                        <p class="text-green-100 text-sm">مواعيد روتينية</p>
-                    </div>
-                    <div class="p-6 max-h-96 overflow-y-auto">
-                        <?php if (empty($normal_patients)): ?>
-                            <div class="text-center py-8 text-gray-500">
-                                <i class="fas fa-check-circle text-4xl mb-4 opacity-50"></i>
-                                <p class="text-sm">لا توجد حالات عادية</p>
-                            </div>
-                        <?php else: ?>
-                            <div class="space-y-4">
-                                <?php foreach ($normal_patients as $index => $patient): ?>
-                                    <?= renderPatientCard($patient, $index + 1, 'normal') ?>
-                                <?php endforeach; ?>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
+                    </section>
+                <?php endforeach; ?>
             </div>
         <?php endif; ?>
     </div>
@@ -647,7 +435,7 @@ function getWaitingTime($arrival_time) {
         if (waitingPatient) {
             const patientSearch = PatientSearch.attach(waitingPatient, {
                 inputId: 'waitingPatientSearch',
-                inputClass: 'w-full p-3 pr-10 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent'
+                inputClass: 'edsm-field edsm-field-search'
             });
             // على الشاشات الكبيرة فقط: على الجوال تفتح القائمة ولوحة المفاتيح فوق النموذج
             if (!waitingPatient.value && window.matchMedia('(min-width: 1024px)').matches) patientSearch.input.focus();

@@ -1,14 +1,14 @@
-/* بطاقات «رصيد المرضى» (nurse/patient_balance.php) — بلغة بطاقات قائمة العلاجات */
+/* بطاقات السجلات في قوائم السكرتاريا (المرضى، المواعيد، الانتظار، المتابعات، الأرصدة) — بلغة بطاقات قائمة العلاجات */
 
-body .balance-card { --tone: #CBD5E1; position: relative; margin: 10px 12px; padding: 12px 16px 0; border: 1px solid #E4ECF5; border-radius: 14px; background: #fff; overflow: hidden; transition: box-shadow 0.2s ease, border-color 0.2s ease; }
-body .balance-card:hover { border-color: #BFD6F2; box-shadow: 0 8px 22px rgba(15, 39, 72, 0.08); }
-body .balance-card + .balance-card { border-top-width: 1px; }
-body .balance-card::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: 3px; background: var(--tone); }
-body .balance-card.is-due { --tone: #EF4444; }
-body .balance-card.is-clear { --tone: #10B981; }
-body .balance-card.is-credit { --tone: #3B82F6; }
-.balance-card ul, .balance-card dl, .balance-card dd, .balance-card h4 { margin: 0; padding: 0; }
-.balance-card ul { list-style: none; }
+body .record-card { --tone: #CBD5E1; position: relative; margin: 10px 12px; padding: 12px 16px 0; border: 1px solid #E4ECF5; border-radius: 14px; background: #fff; overflow: hidden; transition: box-shadow 0.2s ease, border-color 0.2s ease; }
+body .record-card:hover { border-color: #BFD6F2; box-shadow: 0 8px 22px rgba(15, 39, 72, 0.08); }
+body .record-card + .record-card { border-top-width: 1px; }
+body .record-card::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: 3px; background: var(--tone); }
+body .record-card.is-due { --tone: #EF4444; }
+body .record-card.is-clear { --tone: #10B981; }
+body .record-card.is-credit { --tone: #3B82F6; }
+.record-card ul, .record-card dl, .record-card dd, .record-card h4 { margin: 0; padding: 0; }
+.record-card ul { list-style: none; }
 
 .bc-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: center; }
 .bc-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -53,12 +53,25 @@ body .balance-card.is-credit { --tone: #3B82F6; }
 .bc-btn.is-amber { background: #FFFBEB; border-color: #FDE68A; color: #B45309; }
 .bc-btn.is-amber:hover { background: #B45309; border-color: #B45309; color: #fff; }
 
+/* ---------- ألوان وعناصر القوائم الأخرى ---------- */
+body .record-card.is-wait { --tone: #F59E0B; }
+.is-wait .bc-badge { background: #FEF3C7; color: #B45309; }
+/* خانات نصية (إجراء، تاريخ) بدل المبالغ: تلتفّ ولا تُقصّ */
+.bc-money.is-text dd { white-space: normal; overflow-wrap: anywhere; font-size: 13px; }
+.bc-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 6px 10px; border-radius: 8px; font-size: 12px; line-height: 1.7; background: #F6F9FD; color: #334155; overflow-wrap: anywhere; }
+.bc-note > i { margin-top: 4px; color: #0B5ED7; }
+.bc-note.is-red { background: #FEF2F2; color: #991B1B; }
+.bc-note.is-amber { background: #FFFBEB; color: #92400E; }
+.bc-note.is-red > i, .bc-note.is-amber > i { color: inherit; }
+.bc-btn.is-red { color: #DC2626; border-color: #FAD4D4; }
+.bc-btn.is-red:hover { background: #DC2626; border-color: #DC2626; color: #fff; }
+
 @media screen and (max-width: 1023px) {
     .bc-main { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }
 
 @media screen and (max-width: 767px) {
-    body .balance-card { margin: 8px; padding: 12px 12px 0; }
+    body .record-card { margin: 8px; padding: 12px 12px 0; }
     .bc-money > div { padding-inline: 8px; }
     .bc-money dd b { font-size: 13px; }
     .bc-foot { margin-inline: -12px; padding: 8px 12px; }
@@ -67,7 +80,7 @@ body .balance-card.is-credit { --tone: #3B82F6; }
 }
 
 @media print {
-    body .balance-card { break-inside: avoid; box-shadow: none; }
+    body .record-card { break-inside: avoid; box-shadow: none; }
     .bc-actions { display: none; }
-    .bc-bar i, .bc-badge, .bc-avatar, .balance-card::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .bc-bar i, .bc-badge, .bc-avatar, .record-card::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

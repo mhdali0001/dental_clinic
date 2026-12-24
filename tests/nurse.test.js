@@ -14,7 +14,7 @@ const one = (sql, a) => Object.values(env.q(sql, a)[0])[0];
 const count = (table, where = '1', a = []) => Number(one(`SELECT COUNT(*) FROM ${table} WHERE ${where}`, a));
 const clean = () => assert.deepEqual(env.phpErrors(), []);
 // الرقم المعروض تحت عنوان بطاقة
-const card = (html, label) => Number(html.match(new RegExp(label + '</p>\\s*<p[^>]*>\\s*([\\d,.]+)'))[1].replace(/,/g, ''));
+const card = (html, label) => Number(html.match(new RegExp(label + '</div>\\s*<div[^>]*>\\s*([\\d,.]+)'))[1].replace(/,/g, ''));
 const follow = (o = {}) => env.insert('follow_ups', { patient_id: p, follow_up_type: 'manual', follow_up_date: env.day(0), created_by: 2, ...o });
 
 test('لوحة التحكم تطابق قاعدة البيانات مع عدة صفوف للمريض نفسه', async () => {

@@ -120,445 +120,311 @@ try {
     <title>لوحة تحكم الممرضة - عيادة الأسنان</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        .fade-in { animation: fadeIn 0.5s ease-in; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
-        .hover-scale:hover { transform: scale(1.02); transition: transform 0.2s; }
-        .pulse { animation: pulse 2s infinite; }
-        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
-        .emergency-blink { animation: blink 1s infinite; }
-        @keyframes blink { 0%, 50% { background-color: #ef4444; } 51%, 100% { background-color: #dc2626; } }
-    </style>
 </head>
 <body class="bg-gray-50">
 
 <?php include 'includes/nurse_header.php'; ?>
+<link href="../assets/css/dashboard.css?v=<?= filemtime(__DIR__ . '/../assets/css/dashboard.css') ?>" rel="stylesheet">
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        
+    <?php
+    // أول حرف من أول كلمتين، للصورة الرمزية للمريض
+    $initials = function ($name) {
+        $words = preg_split('/\s+/u', trim((string)$name), -1, PREG_SPLIT_NO_EMPTY);
+        return htmlspecialchars(implode("\u{200C}", array_map(fn($w) => mb_substr(preg_replace('/^ال(?=..)/u', '', $w), 0, 1), array_slice($words, 0, 2))));
+    };
+
+    $statusTexts = ['scheduled' => 'مجدول', 'confirmed' => 'مؤكد', 'completed' => 'مكتمل', 'cancelled' => 'ملغي'];
+    $statusTags = ['scheduled' => 'edsm-tag-warning', 'confirmed' => '', 'completed' => 'edsm-tag-success', 'cancelled' => 'edsm-tag-danger'];
+    $waitingTexts = ['waiting' => 'ينتظر', 'called' => 'تم استدعاؤه', 'completed' => 'انتهى'];
+
+    $nextWaiting = $waitingList[0] ?? null;
+    $nextAppointment = current(array_filter($todayAppointmentsList ?? [], fn($a) => in_array($a['status'], ['scheduled', 'confirmed'], true) && $a['appointment_time'] >= date('H:i:s')));
+
+    $statCards = [
+        ['tone' => 'blue', 'icon' => 'fas fa-calendar-check', 'label' => 'مواعيد اليوم', 'value' => $todayAppointments, 'note' => 'إجمالي مواعيد اليوم', 'url' => 'appointments.php'],
+        ['tone' => 'amber', 'icon' => 'fas fa-clock', 'label' => 'في الانتظار', 'value' => $waitingPatients, 'note' => 'داخل العيادة الآن', 'url' => 'waiting_list.php'],
+        ['tone' => 'teal', 'icon' => 'fas fa-calendar-alt', 'label' => 'متابعات اليوم', 'value' => $todayFollowups, 'note' => 'مستحقة اليوم', 'url' => 'follow_ups.php?date=' . date('Y-m-d')],
+        ['tone' => 'violet', 'icon' => 'fas fa-exclamation-triangle', 'label' => 'متابعات متأخرة', 'value' => $overdueFollowups, 'note' => 'تحتاج إلى اتصال', 'url' => 'follow_ups.php'],
+    ];
+
+    $quickActions = [
+        ['url' => 'patients.php?action=add', 'icon' => 'fas fa-user-plus', 'label' => 'إضافة مريض جديد'],
+        ['url' => 'appointments.php?action=add', 'icon' => 'fas fa-calendar-plus', 'label' => 'حجز موعد'],
+        ['url' => 'waiting_list.php?action=add', 'icon' => 'fas fa-plus-circle', 'label' => 'إضافة للانتظار'],
+        ['url' => 'patient_balance.php?action=add_payment', 'icon' => 'fas fa-wallet', 'label' => 'تسجيل دفعة'],
+        ['url' => 'patients.php', 'icon' => 'fas fa-users', 'label' => 'قائمة المرضى'],
+        ['url' => 'follow_ups.php', 'icon' => 'fas fa-user-clock', 'label' => 'إدارة المتابعات'],
+    ];
+    ?>
+
+    <div class="dash max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <?php if (isset($error)): ?>
-            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6">
+            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg">
                 <i class="fas fa-exclamation-triangle ml-1"></i>
-                <?= $error ?>
+                <?= htmlspecialchars($error) ?>
             </div>
         <?php endif; ?>
 
-        <!-- Statistics Cards -->
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-6 mb-8 fade-in">
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-blue-400 hover-scale">
-                <div class="flex items-center">
-                    <div class="bg-blue-100 p-3 rounded-full">
-                        <i class="fas fa-calendar-check text-blue-600 text-xl"></i>
-                    </div>
-                    <div class="mr-4">
-                        <p class="text-sm font-medium text-gray-600">مواعيد اليوم</p>
-                        <p class="text-2xl font-bold text-blue-600"><?= $todayAppointments ?></p>
-                    </div>
+        <!-- Hero -->
+        <section class="dash-hero fade-in">
+            <img src="../assets/img/edsm-icon-light.png" alt="" class="dash-hero-mark">
+            <div>
+                <span class="dash-hero-greet" id="dashGreet">مرحباً</span>
+                <h1><?= htmlspecialchars($nurse_name) ?></h1>
+                <ul class="dash-hero-summary">
+                    <li><i class="fas fa-calendar-check"></i> مواعيد اليوم: <b class="edsm-num"><?= (int)$todayAppointments ?></b></li>
+                    <li><i class="fas fa-hourglass-half"></i> في الانتظار: <b class="edsm-num"><?= (int)$waitingPatients ?></b></li>
+                    <li class="<?= $overdueFollowups ? 'is-alert' : '' ?>"><i class="fas fa-bell"></i> متابعات متأخرة: <b class="edsm-num"><?= (int)$overdueFollowups ?></b></li>
+                </ul>
+                <div class="dash-hero-buttons">
+                    <a href="appointments.php?action=add" class="dash-hero-btn is-primary"><i class="fas fa-calendar-plus"></i> حجز موعد</a>
+                    <a href="patients.php?action=add" class="dash-hero-btn"><i class="fas fa-user-plus"></i> إضافة مريض</a>
                 </div>
             </div>
 
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-yellow-400 hover-scale">
-                <div class="flex items-center">
-                    <div class="bg-yellow-100 p-3 rounded-full">
-                        <i class="fas fa-clock text-yellow-600 text-xl"></i>
+            <div class="dash-next">
+                <?php if ($nextWaiting): ?>
+                    <span class="dash-next-title">التالي في الانتظار</span>
+                    <div class="dash-next-patient">
+                        <span class="dash-next-avatar"><?= $initials($nextWaiting['patient_name']) ?></span>
+                        <div class="min-w-0">
+                            <strong><?= htmlspecialchars($nextWaiting['patient_name']) ?></strong>
+                            <small><?= ['emergency' => 'حالة طارئة', 'urgent' => 'حالة مستعجلة'][$nextWaiting['priority']] ?? 'في العيادة الآن' ?></small>
+                        </div>
                     </div>
-                    <div class="mr-4">
-                        <p class="text-sm font-medium text-gray-600">في الانتظار</p>
-                        <p class="text-2xl font-bold text-yellow-600"><?= $waitingPatients ?></p>
+                    <div class="dash-next-buttons">
+                        <a href="waiting_list.php?action=call&id=<?= (int)$nextWaiting['id'] ?>" class="is-primary"><i class="fas fa-volume-up"></i> استدعاء</a>
+                        <a href="patient_details.php?id=<?= (int)$nextWaiting['patient_id'] ?>">ملف المريض</a>
                     </div>
-                </div>
+                <?php elseif ($nextAppointment): ?>
+                    <span class="dash-next-title">الموعد التالي</span>
+                    <div class="dash-next-patient">
+                        <span class="dash-next-avatar"><?= $initials($nextAppointment['patient_name']) ?></span>
+                        <div class="min-w-0">
+                            <strong><?= htmlspecialchars($nextAppointment['patient_name']) ?></strong>
+                            <small>الساعة <?= date('H:i', strtotime($nextAppointment['appointment_time'])) ?></small>
+                        </div>
+                    </div>
+                    <div class="dash-next-buttons">
+                        <a href="waiting_list.php?action=add&patient_id=<?= (int)$nextAppointment['patient_id'] ?>" class="is-primary"><i class="fas fa-plus"></i> إضافة للانتظار</a>
+                        <a href="patient_details.php?id=<?= (int)$nextAppointment['patient_id'] ?>">ملف المريض</a>
+                    </div>
+                <?php else: ?>
+                    <span class="dash-next-title">المريض التالي</span>
+                    <p><i class="fas fa-check-circle"></i> لا يوجد مرضى بالانتظار حالياً</p>
+                <?php endif; ?>
             </div>
+        </section>
 
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-green-400 hover-scale">
-                <div class="flex items-center">
-                    <div class="bg-green-100 p-3 rounded-full">
-                        <i class="fas fa-calendar-alt text-green-600 text-xl"></i>
+        <!-- Statistics -->
+        <div class="dash-stats fade-in">
+            <?php foreach ($statCards as $card): ?>
+                <a href="<?= $card['url'] ?>" class="dash-stat dash-<?= $card['tone'] ?>">
+                    <span class="dash-stat-icon"><i class="<?= $card['icon'] ?>"></i></span>
+                    <div class="min-w-0">
+                        <div class="edsm-stat-label"><?= $card['label'] ?></div>
+                        <div class="edsm-stat-value"><?= (int)$card['value'] ?></div>
+                        <div class="edsm-stat-note"><?= $card['note'] ?></div>
                     </div>
-                    <div class="mr-4">
-                        <p class="text-sm font-medium text-gray-600">متابعات اليوم</p>
-                        <p class="text-2xl font-bold text-green-600"><?= $todayFollowups ?></p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-red-400 hover-scale">
-                <div class="flex items-center">
-                    <div class="bg-red-100 p-3 rounded-full">
-                        <i class="fas fa-exclamation-triangle text-red-600 text-xl"></i>
-                    </div>
-                    <div class="mr-4">
-                        <p class="text-sm font-medium text-gray-600">متابعات متأخرة</p>
-                        <p class="text-2xl font-bold text-red-600"><?= $overdueFollowups ?></p>
-                    </div>
-                </div>
-            </div>
+                </a>
+            <?php endforeach; ?>
         </div>
 
         <!-- Quick Actions -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-8 fade-in">
-            <h3 class="text-xl font-bold text-gray-800 mb-6">
-                <i class="fas fa-bolt text-yellow-500 ml-2"></i>
-                إجراءات سريعة
-            </h3>
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <a href="patients.php?action=add" class="bg-green-500 hover:bg-green-600 text-white p-4 rounded-lg text-center transition hover-scale">
-                    <i class="fas fa-user-plus text-2xl mb-2"></i>
-                    <div class="font-semibold">إضافة مريض جديد</div>
+        <nav class="dash-actions fade-in" aria-label="إجراءات سريعة">
+            <?php foreach ($quickActions as $quick): ?>
+                <a href="<?= $quick['url'] ?>" class="dash-action">
+                    <span class="dash-action-icon"><i class="<?= $quick['icon'] ?>"></i></span>
+                    <span><?= $quick['label'] ?></span>
                 </a>
-                
-                <a href="appointments.php?action=add" class="bg-blue-500 hover:bg-blue-600 text-white p-4 rounded-lg text-center transition hover-scale">
-                    <i class="fas fa-calendar-plus text-2xl mb-2"></i>
-                    <div class="font-semibold">حجز موعد</div>
-                </a>
-                
-                <a href="waiting_list.php?action=add" class="bg-yellow-500 hover:bg-yellow-600 text-white p-4 rounded-lg text-center transition hover-scale">
-                    <i class="fas fa-plus-circle text-2xl mb-2"></i>
-                    <div class="font-semibold">إضافة للانتظار</div>
-                </a>
+            <?php endforeach; ?>
+        </nav>
 
-                <a href="follow_ups.php" class="bg-purple-500 hover:bg-purple-600 text-white p-4 rounded-lg text-center transition hover-scale">
-                    <i class="fas fa-calendar-check text-2xl mb-2"></i>
-                    <div class="font-semibold">إدارة المتابعات</div>
-                </a>
-            </div>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div class="dash-grid">
+            <div class="dash-col">
             <!-- Today's Appointments -->
-            <div class="bg-white rounded-lg shadow-lg p-6 fade-in">
-                <div class="flex justify-between items-center mb-6">
-                    <h3 class="text-xl font-bold text-gray-800">
-                        <i class="fas fa-calendar-day text-blue-500 ml-2"></i>
-                        مواعيد اليوم
-                    </h3>
-                    <a href="appointments.php" class="text-blue-600 hover:text-blue-800 text-sm">
-                        عرض الكل <i class="fas fa-arrow-left mr-1"></i>
-                    </a>
+            <div class="edsm-card fade-in">
+                <div class="edsm-card-head">
+                    <h3 class="edsm-card-title"><i class="fas fa-calendar-day"></i> مواعيد اليوم</h3>
+                    <a href="appointments.php" class="edsm-link">عرض الكل <i class="fas fa-chevron-left text-xs"></i></a>
                 </div>
-                
-                <div class="space-y-4 max-h-96 overflow-y-auto">
-                    <?php if (empty($todayAppointmentsList)): ?>
-                        <div class="text-center py-8 text-gray-500">
-                            <i class="fas fa-calendar-day text-4xl mb-4 opacity-50"></i>
-                            <p>لا توجد مواعيد لليوم</p>
-                            <a href="appointments.php?action=add" class="text-blue-600 hover:text-blue-800 mt-2 inline-block">
-                                حجز موعد جديد
-                            </a>
-                        </div>
-                    <?php else: ?>
+                <?php if (empty($todayAppointmentsList)): ?>
+                    <div class="edsm-empty">
+                        <div class="edsm-empty-icon"><i class="fas fa-calendar-day"></i></div>
+                        <p>لا توجد مواعيد لليوم</p>
+                        <a href="appointments.php?action=add" class="edsm-btn edsm-btn-lg"><i class="fas fa-plus"></i> حجز موعد جديد</a>
+                    </div>
+                <?php else: ?>
+                    <div class="edsm-list">
                         <?php foreach ($todayAppointmentsList as $appointment): ?>
-                            <div class="border rounded-lg p-4 hover:shadow-md transition">
-                                <div class="flex justify-between items-start mb-2">
-                                    <div class="flex-1">
-                                        <h6 class="font-semibold text-gray-800">
-                                            <i class="fas fa-user text-gray-500 ml-1"></i>
+                            <div class="edsm-row">
+                                <div class="edsm-row-main">
+                                    <div class="dash-time edsm-num"><?= date('H:i', strtotime($appointment['appointment_time'])) ?></div>
+                                    <div class="min-w-0">
+                                        <div class="edsm-row-title flex items-center gap-2">
                                             <?= htmlspecialchars($appointment['patient_name']) ?>
-                                        </h6>
-                                        <p class="text-sm text-gray-600 mt-1">
-                                            <i class="fas fa-tooth text-gray-500 ml-1"></i>
-                                            <?= htmlspecialchars($appointment['treatment_type']) ?>
-                                        </p>
-                                        <?php if ($appointment['phone']): ?>
-                                            <p class="text-sm text-gray-500 mt-1">
-                                                <i class="fas fa-phone text-gray-500 ml-1"></i>
-                                                <a href="tel:<?= $appointment['phone'] ?>" class="text-green-600 hover:text-green-800">
-                                                    <?= $appointment['phone'] ?>
-                                                </a>
-                                            </p>
+                                            <span class="edsm-tag <?= $statusTags[$appointment['status']] ?? '' ?>"><?= $statusTexts[$appointment['status']] ?? htmlspecialchars($appointment['status']) ?></span>
+                                        </div>
+                                        <div class="edsm-row-meta">
+                                            <?= htmlspecialchars($appointment['treatment_type'] ?: 'موعد') ?>
+                                            <?php if ($appointment['phone']): ?>
+                                                · <a href="tel:<?= htmlspecialchars($appointment['phone']) ?>" class="edsm-num"><?= htmlspecialchars($appointment['phone']) ?></a>
+                                            <?php endif; ?>
+                                        </div>
+                                        <?php if (trim((string)$appointment['notes']) !== ''): ?>
+                                            <div class="edsm-row-note"><i class="far fa-sticky-note"></i><?= htmlspecialchars(trim($appointment['notes'])) ?></div>
                                         <?php endif; ?>
                                     </div>
-                                    <div class="text-left">
-                                        <div class="text-lg font-bold text-blue-600">
-                                            <?= date('H:i', strtotime($appointment['appointment_time'])) ?>
-                                        </div>
-                                        <?php
-                                        $statusClasses = [
-                                            'scheduled' => 'bg-yellow-100 text-yellow-800',
-                                            'confirmed' => 'bg-blue-100 text-blue-800',
-                                            'completed' => 'bg-green-100 text-green-800',
-                                            'cancelled' => 'bg-red-100 text-red-800'
-                                        ];
-                                        $statusTexts = [
-                                            'scheduled' => 'مجدول',
-                                            'confirmed' => 'مؤكد',
-                                            'completed' => 'مكتمل',
-                                            'cancelled' => 'ملغي'
-                                        ];
-                                        ?>
-                                        <span class="<?= $statusClasses[$appointment['status']] ?? 'bg-gray-100 text-gray-800' ?> text-xs px-2 py-1 rounded-full font-medium">
-                                            <?= $statusTexts[$appointment['status']] ?? $appointment['status'] ?>
-                                        </span>
-                                    </div>
                                 </div>
-                                
-                                <?php if ($appointment['notes']): ?>
-                                    <div class="bg-blue-50 border-r-4 border-blue-300 p-2 mt-2">
-                                        <p class="text-sm text-blue-800">
-                                            <i class="fas fa-sticky-note ml-1"></i>
-                                            <?= htmlspecialchars($appointment['notes']) ?>
-                                        </p>
-                                    </div>
-                                <?php endif; ?>
-                            </div>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </div>
-            </div>
-
-            <!-- Waiting List -->
-            <div class="bg-white rounded-lg shadow-lg p-6 fade-in">
-                <div class="flex justify-between items-center mb-6">
-                    <h3 class="text-xl font-bold text-gray-800">
-                        <i class="fas fa-clock text-yellow-500 ml-2"></i>
-                        قائمة الانتظار
-                    </h3>
-                    <a href="waiting_list.php" class="text-yellow-600 hover:text-yellow-800 text-sm">
-                        عرض الكل <i class="fas fa-arrow-left mr-1"></i>
-                    </a>
-                </div>
-                
-                <div class="space-y-4 max-h-96 overflow-y-auto">
-                    <?php if (empty($waitingList)): ?>
-                        <div class="text-center py-8 text-gray-500">
-                            <i class="fas fa-clock text-4xl mb-4 opacity-50"></i>
-                            <p>لا توجد مرضى في قائمة الانتظار</p>
-                            <a href="waiting_list.php?action=add" class="text-yellow-600 hover:text-yellow-800 mt-2 inline-block">
-                                إضافة مريض للانتظار
-                            </a>
-                        </div>
-                    <?php else: ?>
-                        <?php foreach ($waitingList as $index => $patient): ?>
-                            <?php
-                            $priorityClasses = [
-                                'emergency' => 'bg-red-50 border-red-200 emergency-blink',
-                                'urgent' => 'bg-yellow-50 border-yellow-200',
-                                'normal' => 'bg-green-50 border-green-200'
-                            ];
-                            $priorityBadges = [
-                                'emergency' => 'bg-red-500 text-white',
-                                'urgent' => 'bg-yellow-500 text-white',
-                                'normal' => 'bg-green-500 text-white'
-                            ];
-                            $priorityTexts = [
-                                'emergency' => 'طارئ',
-                                'urgent' => 'مستعجل',
-                                'normal' => 'عادي'
-                            ];
-                            ?>
-                            <div class="border rounded-lg p-4 <?= $priorityClasses[$patient['priority']] ?? 'bg-gray-50' ?> hover:shadow-md transition">
-                                <div class="flex justify-between items-start mb-2">
-                                    <div class="flex-1">
-                                        <div class="flex items-center mb-2">
-                                            <span class="bg-white text-gray-800 text-xs font-bold px-2 py-1 rounded-full ml-2">
-                                                #<?= $index + 1 ?>
-                                            </span>
-                                            <h6 class="font-semibold text-gray-800">
-                                                <?= htmlspecialchars($patient['patient_name']) ?>
-                                            </h6>
-                                        </div>
-                                        <p class="text-sm text-gray-600 mb-1">
-                                            <i class="fas fa-tooth text-gray-500 ml-1"></i>
-                                            <?= htmlspecialchars($patient['treatment_type'] ?? 'فحص عام') ?>
-                                        </p>
-                                        <p class="text-xs text-gray-500">
-                                            <i class="fas fa-clock ml-1"></i>
-                                            انتظار: <?= date('H:i', strtotime($patient['arrival_time'])) ?>
-                                        </p>
-                                    </div>
-                                    <div class="text-left">
-                                        <span class="<?= $priorityBadges[$patient['priority']] ?? 'bg-gray-500 text-white' ?> text-xs px-2 py-1 rounded-full font-medium">
-                                            <?= $priorityTexts[$patient['priority']] ?? $patient['priority'] ?>
-                                        </span>
-                                    </div>
-                                </div>
-                                
-                                <?php if ($patient['notes']): ?>
-                                    <div class="bg-blue-50 border-r-2 border-blue-300 p-2 mt-2">
-                                        <p class="text-xs text-blue-800">
-                                            <i class="fas fa-sticky-note ml-1"></i>
-                                            <?= htmlspecialchars($patient['notes']) ?>
-                                        </p>
-                                    </div>
-                                <?php endif; ?>
-                                
-                                <div class="flex gap-2 mt-3">
-                                    <a href="waiting_list.php?action=call&id=<?= $patient['id'] ?>" 
-                                       class="flex-1 bg-green-500 hover:bg-green-600 text-white text-xs px-3 py-2 rounded transition text-center">
-                                        <i class="fas fa-volume-up ml-1"></i>
-                                        استدعاء
-                                    </a>
+                                <div class="edsm-row-actions">
+                                    <a href="patient_details.php?id=<?= (int)$appointment['patient_id'] ?>" class="edsm-btn edsm-btn-ghost" title="ملف المريض"><i class="fas fa-user-circle"></i></a>
                                 </div>
                             </div>
                         <?php endforeach; ?>
-                    <?php endif; ?>
-                </div>
+                    </div>
+                <?php endif; ?>
             </div>
 
             <!-- Follow-ups Widget -->
-            <div class="bg-white rounded-lg shadow-lg p-6 fade-in">
-                <div class="flex justify-between items-center mb-6">
-                    <h3 class="text-xl font-bold text-gray-800">
-                        <i class="fas fa-calendar-alt text-green-500 ml-2"></i>
-                        متابعات اليوم والمتأخرة
-                    </h3>
-                    <a href="follow_ups.php" class="text-green-600 hover:text-green-800 text-sm">
-                        عرض الكل <i class="fas fa-arrow-left mr-1"></i>
-                    </a>
+            <div class="edsm-card fade-in">
+                <div class="edsm-card-head">
+                    <h3 class="edsm-card-title"><i class="far fa-clock"></i> متابعات اليوم والمتأخرة</h3>
+                    <a href="follow_ups.php" class="edsm-link">عرض الكل <i class="fas fa-chevron-left text-xs"></i></a>
                 </div>
-
-                <div class="space-y-4 max-h-96 overflow-y-auto">
-                    <?php if (empty($todayFollowupsList)): ?>
-                        <div class="text-center py-8 text-gray-500">
-                            <i class="fas fa-calendar-alt text-4xl mb-4 opacity-50"></i>
-                            <p>لا توجد متابعات لليوم</p>
-                            <a href="follow_ups.php" class="text-green-600 hover:text-green-800 mt-2 inline-block">
-                                إضافة متابعة جديدة
-                            </a>
-                        </div>
-                    <?php else: ?>
+                <?php if (empty($todayFollowupsList)): ?>
+                    <div class="edsm-empty">
+                        <div class="edsm-empty-icon"><i class="fas fa-calendar-alt"></i></div>
+                        <p>لا توجد متابعات لليوم</p>
+                        <a href="follow_ups.php" class="edsm-btn edsm-btn-lg"><i class="fas fa-plus"></i> إضافة متابعة جديدة</a>
+                    </div>
+                <?php else: ?>
+                    <div class="edsm-list">
                         <?php foreach ($todayFollowupsList as $followup): ?>
-                            <?php
-                            $is_overdue = $followup['follow_up_date'] < date('Y-m-d');
-                            $priority_colors = [
-                                'urgent' => 'text-red-600',
-                                'high' => 'text-orange-600',
-                                'normal' => 'text-blue-600',
-                                'low' => 'text-gray-600'
-                            ];
-                            $type_icons = [
-                                'birthday' => 'fas fa-birthday-cake',
-                                'treatment' => 'fas fa-medical-kit',
-                                'manual' => 'fas fa-user-edit'
-                            ];
-                            ?>
-                            <div class="border rounded-lg p-4 hover:shadow-md transition <?= $is_overdue ? 'bg-red-50 border-red-200' : 'hover:bg-gray-50' ?>">
-                                <div class="flex justify-between items-start mb-2">
-                                    <div class="flex-1">
-                                        <div class="flex items-center mb-2">
-                                            <i class="<?= $type_icons[$followup['follow_up_type']] ?? 'fas fa-calendar' ?> text-green-600 ml-2"></i>
-                                            <h6 class="font-semibold text-gray-800">
-                                                <?= htmlspecialchars($followup['patient_name']) ?>
-                                            </h6>
-                                            <?php if ($followup['priority'] !== 'normal'): ?>
-                                                <span class="mr-2 px-2 py-1 text-xs rounded-full <?= $followup['priority'] === 'urgent' ? 'bg-red-100 text-red-800' : ($followup['priority'] === 'high' ? 'bg-orange-100 text-orange-800' : 'bg-gray-100 text-gray-800') ?>">
-                                                    <?= ['urgent' => 'عاجل', 'high' => 'عالي', 'low' => 'منخفض'][$followup['priority']] ?>
-                                                </span>
+                            <?php $is_overdue = $followup['follow_up_date'] < date('Y-m-d'); ?>
+                            <div class="edsm-row <?= $is_overdue ? 'is-danger' : '' ?>">
+                                <div class="edsm-row-main">
+                                    <div class="edsm-avatar-soft dash-initials"><?= $initials($followup['patient_name']) ?></div>
+                                    <div class="min-w-0">
+                                        <div class="edsm-row-title flex items-center gap-2">
+                                            <?= htmlspecialchars($followup['patient_name']) ?>
+                                            <?php if ($followup['priority'] === 'urgent'): ?>
+                                                <span class="edsm-tag edsm-tag-danger">عاجل</span>
+                                            <?php elseif ($followup['priority'] === 'high'): ?>
+                                                <span class="edsm-tag edsm-tag-warning">عالي</span>
                                             <?php endif; ?>
                                         </div>
-
-                                        <p class="text-sm text-gray-600 mb-1">
-                                            <i class="fas fa-comment text-gray-500 ml-1"></i>
-                                            <?= htmlspecialchars($followup['follow_up_reason'] ?? '') ?>
-                                        </p>
-
-                                        <?php if ($followup['phone']): ?>
-                                            <p class="text-sm text-gray-500 mb-1">
-                                                <i class="fas fa-phone text-gray-500 ml-1"></i>
-                                                <a href="tel:<?= $followup['phone'] ?>" class="text-green-600 hover:text-green-800">
-                                                    <?= $followup['phone'] ?>
-                                                </a>
-                                            </p>
+                                        <div class="edsm-row-meta">
+                                            <span class="edsm-num"><?= date('d/m/Y', strtotime($followup['follow_up_date'])) ?></span>
+                                            (<?= $is_overdue ? 'متأخر' : 'اليوم' ?>)
+                                            <?php if (!empty($followup['follow_up_reason'])): ?> · <?= htmlspecialchars($followup['follow_up_reason']) ?><?php endif; ?>
+                                            <?php if ($followup['phone']): ?>
+                                                · <a href="tel:<?= htmlspecialchars($followup['phone']) ?>" class="edsm-num"><?= htmlspecialchars($followup['phone']) ?></a>
+                                            <?php endif; ?>
+                                        </div>
+                                        <?php if (trim((string)$followup['notes']) !== ''): ?>
+                                            <div class="edsm-row-note"><i class="far fa-sticky-note"></i><?= htmlspecialchars(trim($followup['notes'])) ?></div>
                                         <?php endif; ?>
-
-                                        <div class="text-xs text-gray-500 flex items-center">
-                                            <i class="fas fa-calendar ml-1"></i>
-                                            <span class="<?= $is_overdue ? 'text-red-600 font-semibold' : '' ?>">
-                                                <?= date('d/m/Y', strtotime($followup['follow_up_date'])) ?>
-                                                <?php if ($is_overdue): ?>
-                                                    <span class="mr-1 text-red-600">(متأخر)</span>
-                                                <?php elseif ($followup['follow_up_date'] === date('Y-m-d')): ?>
-                                                    <span class="mr-1 text-blue-600">(اليوم)</span>
-                                                <?php endif; ?>
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    <div class="text-left">
-                                        <div class="flex flex-col gap-1">
-                                            <a href="follow_ups.php?status=pending"
-                                               class="bg-green-500 hover:bg-green-600 text-white text-xs px-3 py-1 rounded transition">
-                                                <i class="fas fa-check ml-1"></i>
-                                                إكمال
-                                            </a>
-                                            <a href="patient_details.php?id=<?= $followup['patient_id'] ?>"
-                                               class="bg-blue-500 hover:bg-blue-600 text-white text-xs px-3 py-1 rounded transition">
-                                                <i class="fas fa-eye ml-1"></i>
-                                                ملف المريض
-                                            </a>
-                                        </div>
                                     </div>
                                 </div>
-
-                                <?php if ($followup['notes']): ?>
-                                    <div class="bg-yellow-50 border-r-2 border-yellow-300 p-2 mt-2">
-                                        <p class="text-xs text-yellow-800">
-                                            <i class="fas fa-sticky-note ml-1"></i>
-                                            <?= htmlspecialchars($followup['notes']) ?>
-                                        </p>
-                                    </div>
-                                <?php endif; ?>
+                                <div class="edsm-row-actions">
+                                    <a href="follow_ups.php?status=pending" class="edsm-btn edsm-btn-teal"><i class="fas fa-check"></i> إكمال</a>
+                                    <a href="patient_details.php?id=<?= (int)$followup['patient_id'] ?>" class="edsm-btn edsm-btn-ghost" title="ملف المريض"><i class="fas fa-user-circle"></i></a>
+                                </div>
                             </div>
                         <?php endforeach; ?>
-                    <?php endif; ?>
-                </div>
+                    </div>
+                <?php endif; ?>
             </div>
-        </div>
+            </div>
 
-        <!-- Recent Activities -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mt-8 fade-in">
-            <h3 class="text-xl font-bold text-gray-800 mb-6">
-                <i class="fas fa-history text-gray-500 ml-2"></i>
-                آخر النشاطات
-            </h3>
-            
-            <div class="space-y-3 max-h-64 overflow-y-auto">
+            <div class="dash-col">
+            <!-- Waiting List -->
+            <div class="edsm-card fade-in">
+                <div class="edsm-card-head">
+                    <h3 class="edsm-card-title"><i class="fas fa-hourglass-half"></i> قائمة الانتظار</h3>
+                    <a href="waiting_list.php" class="edsm-link">عرض الكل <i class="fas fa-chevron-left text-xs"></i></a>
+                </div>
+                <?php if (empty($waitingList)): ?>
+                    <div class="edsm-empty">
+                        <div class="edsm-empty-icon"><i class="fas fa-clock"></i></div>
+                        <p>لا يوجد مرضى في قائمة الانتظار</p>
+                        <a href="waiting_list.php?action=add" class="edsm-btn edsm-btn-lg"><i class="fas fa-plus"></i> إضافة مريض للانتظار</a>
+                    </div>
+                <?php else: ?>
+                    <div class="edsm-list">
+                        <?php foreach ($waitingList as $index => $patient): ?>
+                            <div class="edsm-row <?= $patient['priority'] === 'emergency' ? 'is-danger' : ($patient['priority'] === 'urgent' ? 'is-warning' : '') ?>">
+                                <div class="edsm-row-main">
+                                    <div class="edsm-avatar-soft dash-initials edsm-num"><?= $index + 1 ?></div>
+                                    <div class="min-w-0">
+                                        <div class="edsm-row-title flex items-center gap-2">
+                                            <?= htmlspecialchars($patient['patient_name']) ?>
+                                            <?php if ($patient['priority'] === 'emergency'): ?>
+                                                <span class="edsm-tag edsm-tag-danger">طارئ</span>
+                                            <?php elseif ($patient['priority'] === 'urgent'): ?>
+                                                <span class="edsm-tag edsm-tag-warning">مستعجل</span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="edsm-row-meta">وصل <span class="edsm-num"><?= date('H:i', strtotime($patient['arrival_time'])) ?></span></div>
+                                        <?php if (trim((string)$patient['notes']) !== ''): ?>
+                                            <div class="edsm-row-note"><i class="far fa-sticky-note"></i><?= htmlspecialchars(trim($patient['notes'])) ?></div>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                                <div class="edsm-row-actions">
+                                    <a href="waiting_list.php?action=call&id=<?= (int)$patient['id'] ?>" class="edsm-btn edsm-btn-teal"><i class="fas fa-volume-up"></i> استدعاء</a>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </div>
+
+            <!-- Recent Activities -->
+            <div class="edsm-card fade-in">
+                <div class="edsm-card-head">
+                    <h3 class="edsm-card-title"><i class="fas fa-history"></i> آخر النشاطات</h3>
+                </div>
                 <?php if (empty($recentActivities)): ?>
-                    <div class="text-center py-8 text-gray-500">
-                        <i class="fas fa-history text-4xl mb-4 opacity-50"></i>
+                    <div class="edsm-empty">
+                        <div class="edsm-empty-icon"><i class="fas fa-history"></i></div>
                         <p>لا توجد أنشطة حديثة</p>
                     </div>
                 <?php else: ?>
-                    <?php foreach ($recentActivities as $activity): ?>
-                        <div class="flex items-center justify-between py-3 border-b last:border-b-0">
-                            <div class="flex items-center">
-                                <?php if ($activity['type'] === 'appointment'): ?>
-                                    <div class="bg-blue-100 p-2 rounded-full ml-3">
-                                        <i class="fas fa-calendar-check text-blue-600"></i>
+                    <div>
+                        <?php foreach ($recentActivities as $activity): ?>
+                            <?php
+                            $name = htmlspecialchars($activity['patient_name']);
+                            [$icon, $title, $state] = [
+                                'appointment' => ['fa-calendar-check', 'موعد مع ' . $name, $statusTexts[$activity['status']] ?? $activity['status']],
+                                'followup' => ['fa-calendar-alt', 'متابعة مع ' . $name, 'معلقة'],
+                                'waiting' => ['fa-clock', $name . ' في الانتظار', $waitingTexts[$activity['status']] ?? $activity['status']],
+                            ][$activity['type']];
+                            ?>
+                            <div class="dash-record">
+                                <div class="edsm-row-main">
+                                    <div class="edsm-avatar-soft"><i class="fas <?= $icon ?>"></i></div>
+                                    <div class="min-w-0">
+                                        <div class="edsm-row-title"><?= $title ?></div>
+                                        <div class="edsm-row-meta"><?= htmlspecialchars($state) ?></div>
                                     </div>
-                                    <div>
-                                        <p class="font-medium">موعد مع <?= htmlspecialchars($activity['patient_name']) ?></p>
-                                        <p class="text-sm text-gray-600">حالة: <?= $activity['status'] ?></p>
-                                    </div>
-                                <?php elseif ($activity['type'] === 'followup'): ?>
-                                    <div class="bg-green-100 p-2 rounded-full ml-3">
-                                        <i class="fas fa-calendar-alt text-green-600"></i>
-                                    </div>
-                                    <div>
-                                        <p class="font-medium">متابعة مع <?= htmlspecialchars($activity['patient_name']) ?></p>
-                                        <p class="text-sm text-gray-600">حالة: معلقة</p>
-                                    </div>
-                                <?php else: ?>
-                                    <div class="bg-yellow-100 p-2 rounded-full ml-3">
-                                        <i class="fas fa-clock text-yellow-600"></i>
-                                    </div>
-                                    <div>
-                                        <p class="font-medium"><?= htmlspecialchars($activity['patient_name']) ?> في الانتظار</p>
-                                        <p class="text-sm text-gray-600">حالة: <?= $activity['status'] ?></p>
-                                    </div>
+                                </div>
+                                <?php if ($activity['type'] !== 'followup'): ?>
+                                    <span class="edsm-row-meta edsm-num"><?= date('H:i', strtotime($activity['time'])) ?></span>
                                 <?php endif; ?>
                             </div>
-                            <div class="text-sm text-gray-500">
-                                <?= date('H:i', strtotime($activity['time'])) ?>
-                            </div>
-                        </div>
-                    <?php endforeach; ?>
+                        <?php endforeach; ?>
+                    </div>
                 <?php endif; ?>
+            </div>
             </div>
         </div>
     </div>
 
     <!-- Auto-refresh script -->
     <script>
+        document.getElementById('dashGreet').textContent = new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير';
+
         // تحديث الصفحة كل 5 دقائق
         setTimeout(function() {
             location.reload();
@@ -574,46 +440,6 @@ try {
             sessionStorage.setItem('emergencyAlerted', 'true');
             setTimeout(() => sessionStorage.removeItem('emergencyAlerted'), 600000); // إعادة التنبيه بعد 10 دقائق
         }
-        
-        // Analytics topbar click functionality
-        document.querySelector('.analytics-topbar')?.addEventListener('click', function() {
-            // Create a tooltip or modal showing more details
-            const tooltip = document.createElement('div');
-            tooltip.className = 'fixed top-20 right-4 bg-white border border-gray-200 rounded-lg shadow-lg p-4 z-50 fade-in';
-            tooltip.innerHTML = `
-                <div class="text-sm">
-                    <h4 class="font-bold text-gray-800 mb-2">تفاصيل سريعة</h4>
-                    <div class="space-y-1">
-                        <div>• مواعيد اليوم: <?= $todayAppointments ?></div>
-                        <div>• في الانتظار: <?= $waitingPatients ?></div>
-                        <div>• متابعات اليوم: <?= $todayFollowups ?></div>
-                        <div>• متابعات متأخرة: <?= $overdueFollowups ?></div>
-                        <div>• مرضى جدد هذا الأسبوع: <?= $newPatients ?></div>
-                        <div>• إجمالي المرضى النشطين: <?= $totalActivePatients ?></div>
-                    </div>
-                    <div class="mt-3 text-xs text-gray-500">
-                        انقر في أي مكان آخر لإغلاق هذه النافذة
-                    </div>
-                </div>
-            `;
-            document.body.appendChild(tooltip);
-            
-            // Remove tooltip on click outside
-            setTimeout(() => {
-                document.addEventListener('click', function(e) {
-                    if (!tooltip.contains(e.target)) {
-                        tooltip.remove();
-                    }
-                }, { once: true });
-            }, 100);
-            
-            // Auto remove after 5 seconds
-            setTimeout(() => {
-                if (document.body.contains(tooltip)) {
-                    tooltip.remove();
-                }
-            }, 5000);
-        });
     </script>
 </body>
 </html>

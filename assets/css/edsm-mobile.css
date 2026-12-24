@@ -305,8 +305,8 @@ a, button, summary, label { touch-action: manipulation; }
     .m-cards tr.edsm-note-line { margin-top: -10px; border-top: 0; border-radius: 0 0 14px 14px; }
 
     /* ---------- قوائم البطاقات: الأزرار تحت النص ---------- */
-    .treatment-card.p-6 > .flex, .appointment-card > .flex, .patient-card.p-6 > .flex, .followup-card > .flex, .balance-card > .flex { flex-direction: column; align-items: stretch; }
-    .treatment-card.p-6 > .flex > .flex-1, .appointment-card > .flex > .flex-1, .patient-card.p-6 > .flex > .flex-1, .followup-card > .flex > .flex-1, .balance-card > .flex > .flex-1 { min-width: 0; }
+    .treatment-card.p-6 > .flex { flex-direction: column; align-items: stretch; }
+    .treatment-card.p-6 > .flex > .flex-1 { min-width: 0; }
     .flex.flex-col.space-y-2.mr-4 { flex-direction: row; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
     .flex.flex-col.space-y-2.mr-4 > * { flex: 1 1 40%; margin: 0 !important; justify-content: center; align-items: center; min-height: 42px; }
     .flex.flex-col.space-y-2.mr-4 > div:first-child:not([class*="bg-"]) { flex-basis: 100%; min-height: 0; text-align: start; }
@@ -322,12 +322,6 @@ a, button, summary, label { touch-action: manipulation; }
     div.grid:is(.fade-in, .mb-8):is([class*="md:grid-cols-3"], [class*="md:grid-cols-4"], [class*="lg:grid-cols-4"]) > * > .flex > .mr-4 { margin: 0; }
     div.grid:is(.fade-in, .mb-8):is([class*="md:grid-cols-3"], [class*="md:grid-cols-4"], [class*="lg:grid-cols-4"]) > * > .flex > .rounded-full { order: -1; padding: 8px; }
     div.grid:is(.fade-in, .mb-8) > * :is(.text-3xl, .text-2xl) { font-size: 1.2rem; overflow-wrap: anywhere; }
-
-    /* قائمة الانتظار */
-    .grid.grid-cols-4.flex-1 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .grid.grid-cols-4.flex-1 > * { padding: 10px; }
-    .grid.grid-cols-4.flex-1 + .flex { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .grid.grid-cols-4.flex-1 + .flex > * { padding: 10px 8px; }
 
     /* نماذج مرنة: لا تتجاوز عرض الشاشة */
     form.flex.flex-wrap > .flex { flex-wrap: wrap; max-width: 100%; }

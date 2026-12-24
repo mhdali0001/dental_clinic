@@ -126,3 +126,5 @@ $appUser = ['name' => $admin_name, 'role' => 'مدير النظام', 'icon' => 
 $appLogoutUrl = '../auth/logout.php';
 $appLogoutConfirm = true;
 include __DIR__ . '/../../includes/app_header.php';
+// تنسيق صفحات الإدارة الموحّد
+echo '<link href="../assets/css/admin.css?v=' . filemtime(__DIR__ . '/../../assets/css/admin.css') . '" rel="stylesheet">';

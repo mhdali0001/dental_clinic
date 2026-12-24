@@ -278,14 +278,8 @@ if ($is_form) {
     <style>
         .fade-in { animation: fadeIn 0.5s ease-in; }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
-        .time-slot { border-right: 4px solid #10b981; }
-        .appointment-card { transition: all 0.3s ease; }
-        .appointment-card:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(0,0,0,0.1); }
-        .status-scheduled { border-left: 4px solid #f59e0b; }
-        .status-confirmed { border-left: 4px solid #3b82f6; }
-        .status-completed { border-left: 4px solid #10b981; }
-        .status-cancelled { border-left: 4px solid #ef4444; }
     </style>
+    <link href="../assets/css/record-list.css?v=<?= filemtime(__DIR__ . '/../assets/css/record-list.css') ?>" rel="stylesheet">
 </head>
 <body class="bg-gray-50">
 
@@ -465,211 +459,120 @@ if ($is_form) {
         </div>
         <?php else: ?>
         <!-- Date Filter and Actions -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-8 fade-in">
-            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                <div class="flex flex-col sm:flex-row gap-4">
-                    <!-- Date Selection -->
-                    <div class="flex items-center gap-2">
-                        <label class="text-sm font-medium text-gray-700">التاريخ:</label>
-                        <input type="date" 
-                               id="appointment_date" 
-                               value="<?= $selected_date ?>" 
-                               class="px-3 py-2 border rounded-lg focus:ring-2 focus:ring-green-500"
-                               onchange="window.location.href = '?date=' + this.value">
-                    </div>
-                    
-                    <!-- Quick Date Buttons -->
-                    <div class="flex gap-2">
-                        <a href="?date=<?= $today ?>" 
-                           class="<?= $selected_date === $today ? 'bg-green-500 text-white' : 'bg-gray-200 text-gray-700' ?> px-4 py-2 rounded-lg text-sm transition">
-                            اليوم
-                        </a>
-                        <a href="?date=<?= date('Y-m-d', strtotime('+1 day')) ?>" 
-                           class="<?= $selected_date === date('Y-m-d', strtotime('+1 day')) ? 'bg-blue-500 text-white' : 'bg-gray-200 text-gray-700' ?> px-4 py-2 rounded-lg text-sm transition">
-                            غداً
-                        </a>
-                    </div>
-                </div>
-                
-                <!-- Action Buttons -->
-                <div class="flex gap-4">
-                    <a href="?action=add&date=<?= $selected_date ?><?= $preselected_patient ? '&patient_id=' . $preselected_patient : '' ?>" 
-                       class="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg transition flex items-center">
-                        <i class="fas fa-calendar-plus ml-2"></i>
-                        موعد جديد
+        <div class="edsm-card mb-6 fade-in">
+            <div class="flex flex-wrap items-center gap-3">
+                <label for="appointment_date" class="text-sm font-bold text-gray-700">التاريخ:</label>
+                <input type="date" id="appointment_date" value="<?= htmlspecialchars($selected_date) ?>" class="edsm-field edsm-num" style="width: 170px;"
+                       onchange="window.location.href = '?date=' + this.value">
+                <nav class="edsm-pills" aria-label="أيام سريعة">
+                    <a href="?date=<?= $today ?>" class="<?= $selected_date === $today ? 'active' : '' ?>">اليوم</a>
+                    <a href="?date=<?= date('Y-m-d', strtotime('+1 day')) ?>" class="<?= $selected_date === date('Y-m-d', strtotime('+1 day')) ? 'active' : '' ?>">غداً</a>
+                </nav>
+                <div class="flex flex-wrap gap-2" style="margin-inline-start: auto;">
+                    <a href="?action=add&date=<?= $selected_date ?><?= $preselected_patient ? '&patient_id=' . $preselected_patient : '' ?>" class="edsm-btn edsm-btn-lg">
+                        <i class="fas fa-calendar-plus"></i> موعد جديد
                     </a>
-                    <button onclick="window.print()" class="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg transition">
-                        <i class="fas fa-print"></i>
-                    </button>
+                    <button type="button" onclick="window.print()" class="edsm-btn edsm-btn-ghost edsm-btn-lg" title="طباعة" aria-label="طباعة"><i class="fas fa-print"></i></button>
                 </div>
             </div>
         </div>
 
         <!-- Statistics Cards -->
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8 fade-in">
-            <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-center">
-                <div class="text-2xl font-bold text-yellow-600"><?= $scheduled_count ?></div>
-                <div class="text-sm text-yellow-600">مجدول</div>
-            </div>
-            <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 text-center">
-                <div class="text-2xl font-bold text-blue-600"><?= $confirmed_count ?></div>
-                <div class="text-sm text-blue-600">مؤكد</div>
-            </div>
-            <div class="bg-green-50 border border-green-200 rounded-lg p-4 text-center">
-                <div class="text-2xl font-bold text-green-600"><?= $completed_count ?></div>
-                <div class="text-sm text-green-600">مكتمل</div>
-            </div>
-            <div class="bg-red-50 border border-red-200 rounded-lg p-4 text-center">
-                <div class="text-2xl font-bold text-red-600"><?= $cancelled_count ?></div>
-                <div class="text-sm text-red-600">ملغي</div>
-            </div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 mb-6 fade-in">
+            <?php foreach ([
+                ['blue', 'far fa-calendar', 'مجدول', $scheduled_count],
+                ['teal', 'fas fa-check', 'مؤكد', $confirmed_count],
+                ['green', 'fas fa-check-circle', 'مكتمل', $completed_count],
+                ['red', 'fas fa-times-circle', 'ملغي', $cancelled_count],
+            ] as [$tone, $icon, $label, $value]): ?>
+                <div class="edsm-card edsm-stat edsm-tone-<?= $tone ?>">
+                    <div>
+                        <div class="edsm-stat-label"><?= $label ?></div>
+                        <div class="edsm-stat-value"><?= (int)$value ?></div>
+                    </div>
+                    <div class="edsm-stat-icon"><i class="<?= $icon ?>"></i></div>
+                </div>
+            <?php endforeach; ?>
         </div>
 
         <!-- Appointments List -->
-        <div class="bg-white rounded-lg shadow-lg overflow-hidden fade-in">
-            <div class="px-6 py-4 border-b border-gray-200">
-                <h3 class="text-xl font-bold text-gray-800">
-                    <i class="fas fa-calendar-day ml-2"></i>
-                    مواعيد <?= $selected_date === $today ? 'اليوم' : date('d/m/Y', strtotime($selected_date)) ?>
-                </h3>
+        <section class="edsm-card fade-in" style="padding: 0;">
+            <div class="edsm-card-head" style="margin: 0; padding: 16px 20px; border-bottom: 1px solid #EEF2F7;">
+                <h3 class="edsm-card-title"><i class="fas fa-calendar-day"></i> مواعيد <?= $selected_date === $today ? 'اليوم' : date('d/m/Y', strtotime($selected_date)) ?></h3>
+                <span class="edsm-chip"><span class="edsm-num"><?= count($appointments) ?></span> موعد</span>
             </div>
-            
-            <div class="divide-y divide-gray-200">
-                <?php if (empty($appointments)): ?>
-                    <div class="text-center py-16">
-                        <i class="fas fa-calendar-day text-6xl text-gray-300 mb-4"></i>
-                        <h3 class="text-lg font-medium text-gray-900 mb-2">لا توجد مواعيد</h3>
-                        <p class="text-gray-600 mb-6">لا توجد مواعيد محجوزة في هذا التاريخ.</p>
-                        <a href="?action=add&date=<?= $selected_date ?>" class="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg transition">
-                            <i class="fas fa-calendar-plus ml-1"></i>
-                            حجز أول موعد
-                        </a>
-                    </div>
-                <?php else: ?>
-                    <?php foreach ($appointments as $appointment): ?>
-                        <div class="appointment-card p-6 hover:bg-gray-50 status-<?= $appointment['status'] ?>">
-                            <div class="flex items-center justify-between">
-                                <div class="flex-1">
-                                    <div class="flex items-center mb-2">
-                                        <div class="bg-green-100 p-2 rounded-full ml-3">
-                                            <i class="fas fa-user text-green-600"></i>
-                                        </div>
-                                        <div>
-                                            <h4 class="text-lg font-semibold text-gray-900">
-                                                <?= htmlspecialchars($appointment['patient_name']) ?>
-                                            </h4>
-                                            <div class="flex items-center text-sm text-gray-600 mt-1">
-                                                <i class="fas fa-phone ml-1"></i>
-                                                <a href="tel:<?= $appointment['phone'] ?>" class="text-green-600 hover:text-green-800 ml-4">
-                                                    <?= $appointment['phone'] ?>
-                                                </a>
-                                                <i class="fas fa-clock ml-1"></i>
-                                                <span class="ml-4 font-semibold text-blue-600">
-                                                    <?= date('h:i A', strtotime($appointment['appointment_time'])) ?>
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    
-                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 text-sm">
-                                        <div class="text-gray-600">
-                                            <i class="fas fa-tooth text-blue-500 ml-1"></i>
-                                            <strong>نوع العلاج:</strong>
-                                            <?= htmlspecialchars($appointment['treatment_type']) ?>
-                                        </div>
-                                        <div class="text-gray-600">
-                                            <i class="fas fa-clock text-purple-500 ml-1"></i>
-                                            <strong>المدة:</strong>
-                                            <?= $appointment['estimated_duration'] ?> دقيقة
-                                        </div>
-                                    </div>
-                                    
-                                    <?php if ($appointment['notes']): ?>
-                                        <div class="mt-4 p-3 bg-blue-50 border-r-4 border-blue-300 rounded">
-                                            <p class="text-sm text-blue-800">
-                                                <i class="fas fa-sticky-note ml-1"></i>
-                                                <strong>ملاحظات:</strong>
-                                                <?= htmlspecialchars($appointment['notes']) ?>
-                                            </p>
-                                        </div>
-                                    <?php endif; ?>
-                                    
-                                    <?php if ($appointment['medical_history'] || $appointment['allergies']): ?>
-                                        <div class="mt-4 p-3 bg-red-50 border-r-4 border-red-300 rounded">
-                                            <div class="flex items-start">
-                                                <i class="fas fa-exclamation-triangle text-red-600 mt-0.5 ml-2"></i>
-                                                <div class="text-sm">
-                                                    <?php if ($appointment['medical_history']): ?>
-                                                        <div class="text-red-800">
-                                                            <strong>التاريخ المرضي (أمراض مزمنة - الأدوية - الحساسية - عمليات جراحية سابقة):</strong>
-                                                            <?= htmlspecialchars($appointment['medical_history']) ?>
-                                                        </div>
-                                                    <?php endif; ?>
- 
-                                                </div>
-                                            </div>
-                                        </div>
-                                    <?php endif; ?>
-                                </div>
-                                
-                                <div class="flex flex-col space-y-2 mr-4">
-                                    <div class="text-center">
-                                        <?php
-                                        $statusClasses = [
-                                            'scheduled' => 'bg-yellow-100 text-yellow-800',
-                                            'confirmed' => 'bg-blue-100 text-blue-800',
-                                            'completed' => 'bg-green-100 text-green-800',
-                                            'cancelled' => 'bg-red-100 text-red-800'
-                                        ];
-                                        $statusTexts = [
-                                            'scheduled' => 'مجدول',
-                                            'confirmed' => 'مؤكد',
-                                            'completed' => 'مكتمل',
-                                            'cancelled' => 'ملغي'
-                                        ];
-                                        ?>
-                                        <span class="<?= $statusClasses[$appointment['status']] ?? 'bg-gray-100 text-gray-800' ?> px-3 py-1 rounded-full text-sm font-medium">
-                                            <?= $statusTexts[$appointment['status']] ?? $appointment['status'] ?>
-                                        </span>
-                                    </div>
-                                    
-                                    <?php if ($appointment['status'] === 'scheduled'): ?>
-                                        <a href="?action=confirm&id=<?= $appointment['id'] ?>&date=<?= $selected_date ?>" 
-                                           class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center justify-center">
-                                            <i class="fas fa-check ml-1"></i>
-                                            تأكيد
-                                        </a>
-                                    <?php endif; ?>
-                                    
-                                    <?php if (in_array($appointment['status'], ['scheduled', 'confirmed'], true)): ?>
-                                        <a href="?action=edit&id=<?= $appointment['id'] ?>&date=<?= $selected_date ?>"
-                                           class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm transition flex items-center justify-center">
-                                            <i class="fas fa-edit ml-1"></i>
-                                            تعديل
-                                        </a>
-                                    <?php endif; ?>
 
-                                    <?php if ($appointment['status'] !== 'cancelled' && $appointment['status'] !== 'completed'): ?>
-                                        <a href="?action=cancel&id=<?= $appointment['id'] ?>&date=<?= $selected_date ?>" 
-                                           onclick="return confirm('هل أنت متأكد من إلغاء هذا الموعد؟')"
-                                           class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center justify-center">
-                                            <i class="fas fa-times ml-1"></i>
-                                            إلغاء
-                                        </a>
-                                    <?php endif; ?>
-                                    
-                                    <a href="patient_details.php?id=<?= $appointment['patient_id'] ?>" 
-                                       class="bg-purple-500 hover:bg-purple-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center justify-center">
-                                        <i class="fas fa-eye ml-1"></i>
-                                        ملف المريض
-                                    </a>
+            <?php if (empty($appointments)): ?>
+                <div class="edsm-empty">
+                    <div class="edsm-empty-icon"><i class="fas fa-calendar-day"></i></div>
+                    <p>لا توجد مواعيد محجوزة في هذا التاريخ</p>
+                    <a href="?action=add&date=<?= $selected_date ?>" class="edsm-btn edsm-btn-lg"><i class="fas fa-calendar-plus"></i> حجز أول موعد</a>
+                </div>
+            <?php else: ?>
+                <div class="py-1">
+                    <?php foreach ($appointments as $appointment): ?>
+                        <?php
+                        // [فئة البطاقة، نص الشارة]
+                        [$state, $state_text] = [
+                            'scheduled' => ['is-wait', 'مجدول'],
+                            'confirmed' => ['is-credit', 'مؤكد'],
+                            'completed' => ['is-clear', 'مكتمل'],
+                            'cancelled' => ['is-due', 'ملغي'],
+                        ][$appointment['status']] ?? ['', $appointment['status']];
+                        ?>
+                        <article class="record-card <?= $state ?>">
+                            <div class="bc-main">
+                                <div class="bc-who">
+                                    <span class="bc-avatar" aria-hidden="true"><?= htmlspecialchars(mb_substr(trim($appointment['patient_name']), 0, 1)) ?></span>
+                                    <div>
+                                        <div class="bc-name">
+                                            <h4><?= htmlspecialchars($appointment['patient_name']) ?></h4>
+                                            <span class="bc-badge"><?= htmlspecialchars($state_text) ?></span>
+                                        </div>
+                                        <ul class="bc-meta">
+                                            <?php if ($appointment['phone']): ?>
+                                                <li><i class="fas fa-phone"></i> <a href="tel:<?= htmlspecialchars($appointment['phone']) ?>" dir="ltr"><?= htmlspecialchars($appointment['phone']) ?></a></li>
+                                            <?php endif; ?>
+                                            <?php if ($appointment['age']): ?><li><?= (int)$appointment['age'] ?> سنة</li><?php endif; ?>
+                                        </ul>
+                                    </div>
+                                </div>
+
+                                <div class="bc-summary">
+                                    <dl class="bc-money is-text">
+                                        <div><dt>الوقت</dt><dd><b class="edsm-num" dir="ltr"><?= date('h:i A', strtotime($appointment['appointment_time'])) ?></b></dd></div>
+                                        <div><dt>نوع العلاج</dt><dd><?= htmlspecialchars($appointment['treatment_type']) ?></dd></div>
+                                        <div><dt>المدة</dt><dd><span class="edsm-num"><?= (int)$appointment['estimated_duration'] ?></span> دقيقة</dd></div>
+                                    </dl>
                                 </div>
                             </div>
-                        </div>
+
+                            <?php if ($appointment['notes']): ?>
+                                <div class="bc-note"><i class="fas fa-sticky-note"></i><span><?= htmlspecialchars($appointment['notes']) ?></span></div>
+                            <?php endif; ?>
+                            <?php if ($appointment['medical_history']): ?>
+                                <div class="bc-note is-red"><i class="fas fa-exclamation-triangle"></i><span><strong>التاريخ المرضي (أمراض مزمنة - الأدوية - الحساسية - عمليات جراحية سابقة):</strong> <?= htmlspecialchars($appointment['medical_history']) ?></span></div>
+                            <?php endif; ?>
+
+                            <footer class="bc-foot">
+                                <div class="bc-actions">
+                                    <?php if ($appointment['status'] === 'scheduled'): ?>
+                                        <a href="?action=confirm&id=<?= $appointment['id'] ?>&date=<?= $selected_date ?>" class="bc-btn is-primary"><i class="fas fa-check"></i> تأكيد</a>
+                                    <?php endif; ?>
+                                    <a href="patient_details.php?id=<?= $appointment['patient_id'] ?>" class="bc-btn"><i class="fas fa-user"></i> ملف المريض</a>
+                                    <?php if (in_array($appointment['status'], ['scheduled', 'confirmed'], true)): ?>
+                                        <a href="?action=edit&id=<?= $appointment['id'] ?>&date=<?= $selected_date ?>" class="bc-btn"><i class="fas fa-edit"></i> تعديل</a>
+                                    <?php endif; ?>
+                                    <?php if ($appointment['status'] !== 'cancelled' && $appointment['status'] !== 'completed'): ?>
+                                        <a href="?action=cancel&id=<?= $appointment['id'] ?>&date=<?= $selected_date ?>" onclick="return confirm('هل أنت متأكد من إلغاء هذا الموعد؟')" class="bc-btn is-red"><i class="fas fa-times"></i> إلغاء</a>
+                                    <?php endif; ?>
+                                </div>
+                            </footer>
+                        </article>
                     <?php endforeach; ?>
-                <?php endif; ?>
-            </div>
-        </div>
+                </div>
+            <?php endif; ?>
+        </section>
         <?php endif; ?>
     </div>
 

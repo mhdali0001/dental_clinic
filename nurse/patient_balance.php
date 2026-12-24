@@ -410,7 +410,7 @@ try {
         .fade-in { animation: fadeIn 0.5s ease-in; }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
     </style>
-    <link href="../assets/css/balance-list.css?v=<?= filemtime(__DIR__ . '/../assets/css/balance-list.css') ?>" rel="stylesheet">
+    <link href="../assets/css/record-list.css?v=<?= filemtime(__DIR__ . '/../assets/css/record-list.css') ?>" rel="stylesheet">
 </head>
 <body class="bg-gray-50">
 
@@ -427,58 +427,22 @@ try {
         <?php endif; ?>
 
         <!-- Statistics Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8 fade-in">
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-blue-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">إيرادات اليوم</p>
-                        <p class="text-3xl font-bold text-blue-600"><?= number_format($balance_stats['today_revenue'], 2) ?></p>
-                        <p class="text-xs text-gray-500 mt-1">ليرة سورية</p>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 mb-6 fade-in">
+            <?php foreach ([
+                ['blue', 'fas fa-chart-line', 'إيرادات اليوم', number_format($balance_stats['today_revenue'], 2), 'ليرة سورية'],
+                ['green', 'fas fa-money-bill-wave', 'المبلغ المُحصل', number_format($balance_stats['total_collected'], 2), 'ليرة سورية'],
+                ['red', 'fas fa-exclamation-triangle', 'المبلغ المستحق', number_format($balance_stats['total_outstanding'], 2), 'ليرة سورية'],
+                ['amber', 'fas fa-users', 'مرضى لديهم رصيد', (int)$balance_stats['patients_with_balance'], 'مريض'],
+            ] as [$tone, $icon, $label, $value, $note]): ?>
+                <div class="edsm-card edsm-stat edsm-tone-<?= $tone ?>">
+                    <div class="min-w-0">
+                        <div class="edsm-stat-label"><?= $label ?></div>
+                        <div class="edsm-stat-value" style="font-size: 22px; overflow-wrap: anywhere;"><?= $value ?></div>
+                        <div class="edsm-stat-note"><?= $note ?></div>
                     </div>
-                    <div class="bg-blue-100 p-3 rounded-full">
-                        <i class="fas fa-chart-line text-blue-600 text-xl"></i>
-                    </div>
+                    <div class="edsm-stat-icon"><i class="<?= $icon ?>"></i></div>
                 </div>
-            </div>
-
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-green-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">المبلغ المُحصل</p>
-                        <p class="text-3xl font-bold text-green-600"><?= number_format($balance_stats['total_collected'], 2) ?></p>
-                        <p class="text-xs text-gray-500 mt-1">ليرة سورية</p>
-                    </div>
-                    <div class="bg-green-100 p-3 rounded-full">
-                        <i class="fas fa-money-bill-wave text-green-600 text-xl"></i>
-                    </div>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-red-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">المبلغ المستحق</p>
-                        <p class="text-3xl font-bold text-red-600"><?= number_format($balance_stats['total_outstanding'], 2) ?></p>
-                        <p class="text-xs text-gray-500 mt-1">ليرة سورية</p>
-                    </div>
-                    <div class="bg-red-100 p-3 rounded-full">
-                        <i class="fas fa-exclamation-triangle text-red-600 text-xl"></i>
-                    </div>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-yellow-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">مرضى لديهم رصيد</p>
-                        <p class="text-3xl font-bold text-yellow-600"><?= $balance_stats['patients_with_balance'] ?></p>
-                        <p class="text-xs text-gray-500 mt-1">مريض</p>
-                    </div>
-                    <div class="bg-yellow-100 p-3 rounded-full">
-                        <i class="fas fa-users text-yellow-600 text-xl"></i>
-                    </div>
-                </div>
-            </div>
+            <?php endforeach; ?>
         </div>
 
         <!-- دفعات اليوم -->
@@ -544,55 +508,30 @@ try {
         <?php endif; ?>
 
         <!-- Search and Controls -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-8 fade-in">
-            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                <div class="flex-1 flex flex-col sm:flex-row gap-4">
-                    <!-- Search Form -->
-                    <form method="GET" class="flex-1" style="min-width: 260px;">
-                        <div class="relative">
-                            <input type="text" 
-                                   name="search" data-live-search
-                                   value="<?= htmlspecialchars($search) ?>"
-                                   placeholder="البحث بالاسم أو رقم الهاتف..." 
-                                   class="w-full pr-10 pl-4 py-2 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
-                            <button type="submit" title="بحث" aria-label="بحث" class="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-green-600 transition">
-                                <i class="fas fa-search"></i>
-                            </button>
-                            <?php if ($filter): ?>
-                                <input type="hidden" name="filter" value="<?= htmlspecialchars($filter) ?>">
-                            <?php endif; ?>
-                        </div>
-                    </form>
-                    
-                    <!-- Filter Buttons -->
-                    <div class="flex flex-wrap gap-2" data-live-region="filters">
-                        <a href="?" class="<?= !$filter ? 'bg-green-500 text-white' : 'bg-gray-200 text-gray-700' ?> px-4 py-2 rounded-lg text-sm transition">
-                            الكل
-                        </a>
-                        <a href="?filter=unpaid<?= $search ? '&search=' . urlencode($search) : '' ?>" 
-                           class="<?= $filter === 'unpaid' ? 'bg-red-500 text-white' : 'bg-gray-200 text-gray-700' ?> px-4 py-2 rounded-lg text-sm transition">
-                            عليهم مبالغ
-                        </a>
-                        <a href="?filter=paid<?= $search ? '&search=' . urlencode($search) : '' ?>" 
-                           class="<?= $filter === 'paid' ? 'bg-green-500 text-white' : 'bg-gray-200 text-gray-700' ?> px-4 py-2 rounded-lg text-sm transition">
-                            مسددين
-                        </a>
-                        <a href="?filter=no_treatments<?= $search ? '&search=' . urlencode($search) : '' ?>" 
-                           class="<?= $filter === 'no_treatments' ? 'bg-blue-500 text-white' : 'bg-gray-200 text-gray-700' ?> px-4 py-2 rounded-lg text-sm transition">
-                            بدون علاجات
-                        </a>
+        <div class="edsm-card mb-6 fade-in">
+            <div class="flex flex-wrap items-center gap-3">
+                <form method="GET" class="flex-1" style="min-width: 240px;">
+                    <div class="relative">
+                        <input type="text" name="search" data-live-search value="<?= htmlspecialchars($search) ?>"
+                               placeholder="البحث بالاسم أو رقم الهاتف..." class="edsm-field edsm-field-search">
+                        <button type="submit" title="بحث" aria-label="بحث" class="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-blue-600 transition">
+                            <i class="fas fa-search"></i>
+                        </button>
+                        <?php if ($filter): ?>
+                            <input type="hidden" name="filter" value="<?= htmlspecialchars($filter) ?>">
+                        <?php endif; ?>
                     </div>
-                </div>
-                
-                <!-- Action Buttons -->
-                <div class="flex gap-4">
-                    <a href="?action=add_payment" class="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg transition flex items-center">
-                        <i class="fas fa-plus ml-2"></i>
-                        إضافة دفعة
-                    </a>
-                    <button onclick="window.print()" class="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg transition">
-                        <i class="fas fa-print"></i>
-                    </button>
+                </form>
+
+                <nav class="edsm-pills" data-live-region="filters" aria-label="تصفية الأرصدة">
+                    <?php foreach (['' => 'الكل', 'unpaid' => 'عليهم مبالغ', 'paid' => 'مسددين', 'no_treatments' => 'بدون علاجات'] as $key => $label): ?>
+                        <a href="?<?= $key ? 'filter=' . $key . ($search ? '&search=' . urlencode($search) : '') : '' ?>" class="<?= (string)$filter === $key ? 'active' : '' ?>"><?= $label ?></a>
+                    <?php endforeach; ?>
+                </nav>
+
+                <div class="flex flex-wrap gap-2" style="margin-inline-start: auto;">
+                    <a href="?action=add_payment" class="edsm-btn edsm-btn-teal edsm-btn-lg"><i class="fas fa-plus"></i> إضافة دفعة</a>
+                    <button type="button" onclick="window.print()" class="edsm-btn edsm-btn-ghost edsm-btn-lg" title="طباعة" aria-label="طباعة"><i class="fas fa-print"></i></button>
                 </div>
             </div>
         </div>
@@ -708,7 +647,7 @@ try {
                             : ($remaining_balance < 0 ? ['is-credit', 'له رصيد زائد', 'fa-plus-circle']
                             : ($cost > 0 ? ['is-clear', 'مسدد بالكامل', 'fa-check-circle'] : ['is-empty', 'لا توجد تكاليف', 'fa-minus-circle']));
                         ?>
-                        <article class="balance-card <?= $state ?>">
+                        <article class="record-card <?= $state ?>">
                             <div class="bc-main">
                                 <div class="bc-who">
                                     <span class="bc-avatar" aria-hidden="true"><?= htmlspecialchars(mb_substr(trim($patient['name']), 0, 1)) ?></span>
@@ -772,33 +711,13 @@ try {
         <div data-live-region="pages">
         <?php if ($total_pages > 1): ?>
             <div class="mt-8 flex justify-center fade-in">
-                <nav class="flex items-center space-x-2 space-x-reverse">
-                    <?php if ($page > 1): ?>
-                        <a href="?page=<?= $page - 1 ?><?= $search ? '&search=' . urlencode($search) : '' ?><?= $filter ? '&filter=' . $filter : '' ?>" 
-                           class="bg-white border border-gray-300 text-gray-500 hover:bg-gray-50 px-3 py-2 rounded-lg transition">
-                            <i class="fas fa-chevron-right"></i>
-                        </a>
-                    <?php endif; ?>
-                    
+                <?php $page_url = fn($n) => htmlspecialchars('?' . http_build_query(array_filter(['page' => $n, 'search' => $search, 'filter' => $filter], fn($v) => (string)$v !== ''))); ?>
+                <nav class="edsm-pagination" aria-label="الصفحات">
+                    <a href="<?= $page_url($page - 1) ?>" class="<?= $page <= 1 ? 'is-disabled' : '' ?>" aria-label="السابق"><i class="fas fa-chevron-right"></i></a>
                     <?php for ($i = max(1, $page - 2); $i <= min($total_pages, $page + 2); $i++): ?>
-                        <?php if ($i == $page): ?>
-                            <span class="bg-green-500 text-white px-4 py-2 rounded-lg font-medium">
-                                <?= $i ?>
-                            </span>
-                        <?php else: ?>
-                            <a href="?page=<?= $i ?><?= $search ? '&search=' . urlencode($search) : '' ?><?= $filter ? '&filter=' . $filter : '' ?>" 
-                               class="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg transition">
-                                <?= $i ?>
-                            </a>
-                        <?php endif; ?>
+                        <a href="<?= $page_url($i) ?>" class="edsm-num <?= $i == $page ? 'active' : '' ?>"><?= $i ?></a>
                     <?php endfor; ?>
-                    
-                    <?php if ($page < $total_pages): ?>
-                        <a href="?page=<?= $page + 1 ?><?= $search ? '&search=' . urlencode($search) : '' ?><?= $filter ? '&filter=' . $filter : '' ?>" 
-                           class="bg-white border border-gray-300 text-gray-500 hover:bg-gray-50 px-3 py-2 rounded-lg transition">
-                            <i class="fas fa-chevron-left"></i>
-                        </a>
-                    <?php endif; ?>
+                    <a href="<?= $page_url($page + 1) ?>" class="<?= $page >= $total_pages ? 'is-disabled' : '' ?>" aria-label="التالي"><i class="fas fa-chevron-left"></i></a>
                 </nav>
             </div>
         <?php endif; ?>
