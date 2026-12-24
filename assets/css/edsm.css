@@ -219,6 +219,8 @@ input:focus, select:focus, textarea:focus { outline: none; }
 .edsm-menu-panel .edsm-menu-empty { padding: 14px 12px; color: var(--edsm-muted); font-size: 14px; text-align: center; }
 .edsm-menu-panel hr { border: 0; border-top: 1px solid var(--edsm-border); margin: 6px 0; }
 .edsm-menu-panel .edsm-danger { color: #DC2626; }
+[data-pwa-install][hidden] { display: none !important; }
+button.edsm-sheet-item { font-family: inherit; cursor: pointer; }
 
 /* user: [name/role] [avatar] [chevron] */
 .edsm-user {

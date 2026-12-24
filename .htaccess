@@ -9,3 +9,6 @@
     Require all denied
 </FilesMatch>
 RedirectMatch 404 "(?i)/(\.git|\.claude|tests)(/|$)"
+
+# ملف تعريف تطبيق الويب (PWA)
+AddType application/manifest+json .webmanifest

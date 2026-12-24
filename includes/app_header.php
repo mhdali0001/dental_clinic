@@ -39,6 +39,7 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
 <link href="<?= $appAssetBase ?>css/edsm.css?v=<?= filemtime(__DIR__ . '/../assets/css/edsm.css') ?>" rel="stylesheet">
 <link href="<?= $appAssetBase ?>css/edsm-mobile.css?v=<?= filemtime(__DIR__ . '/../assets/css/edsm-mobile.css') ?>" rel="stylesheet" media="screen and (max-width: 1023px)">
 <script src="<?= $appAssetBase ?>js/edsm-mobile.js?v=<?= filemtime(__DIR__ . '/../assets/js/edsm-mobile.js') ?>" defer></script>
+<script src="<?= $appAssetBase ?>js/pwa.js?v=<?= filemtime(__DIR__ . '/../assets/js/pwa.js') ?>"></script>
 <script>
     // الأيقونة في تبويب المتصفح (الصفحات لا تضعها في <head>)
     (function () {
@@ -155,6 +156,7 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
                         <a href="<?= htmlspecialchars($appSettingsUrl) ?>"><i class="fas fa-cog text-gray-500"></i> الإعدادات</a>
                         <hr>
                     <?php endif; ?>
+                    <button type="button" data-pwa-install hidden><i class="fas fa-download text-gray-500"></i> تثبيت التطبيق</button>
                     <a href="<?= htmlspecialchars($appLogoutUrl ?? '../logout.php') ?>" class="edsm-danger" <?= $appLogoutAttr ?>>
                         <i class="fas fa-sign-out-alt"></i> تسجيل الخروج
                     </a>
@@ -239,6 +241,7 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
             <?php if (!empty($appSettingsUrl)): ?>
                 <a href="<?= htmlspecialchars($appSettingsUrl) ?>" class="edsm-sheet-item"><i class="fas fa-cog"></i><span>الإعدادات</span></a>
             <?php endif; ?>
+            <button type="button" class="edsm-sheet-item" data-pwa-install hidden><i class="fas fa-download"></i><span>تثبيت التطبيق</span></button>
         </div>
         <a href="<?= htmlspecialchars($appLogoutUrl ?? '../logout.php') ?>" class="edsm-sheet-logout" <?= $appLogoutAttr ?>><i class="fas fa-sign-out-alt"></i> تسجيل الخروج</a>
     </div>

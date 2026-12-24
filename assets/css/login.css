@@ -47,6 +47,9 @@ h1 { font-size: 27px; font-weight: 800; color: var(--navy); }
 .submit:focus-visible { outline: 3px solid rgba(11, 94, 215, .45); outline-offset: 2px; }
 .submit:disabled { cursor: wait; opacity: .75; transform: none; }
 
+.install { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; height: 48px; margin-top: 12px; border: 1px solid #D5E3F5; border-radius: 12px; background: #fff; color: var(--blue); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.install:hover { background: #F2F7FD; }
+.install[hidden] { display: none; }
 .forgot { margin-top: 20px; text-align: center; font-size: 14px; }
 .forgot summary { display: inline-block; list-style: none; padding: 6px; color: var(--blue); font-weight: 700; cursor: pointer; }
 .forgot summary::-webkit-details-marker { display: none; }

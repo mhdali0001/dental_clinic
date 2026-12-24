@@ -26,6 +26,8 @@ if (sessionUserActive()) {
     <title>EDSM - نظام إدارة عيادة الأسنان</title>
     <link rel="icon" type="image/png" href="assets/img/favicon.png">
     <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+    <link rel="manifest" href="manifest.webmanifest">
+    <script src="assets/js/pwa.js?v=<?= filemtime(__DIR__ . '/assets/js/pwa.js') ?>"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -85,6 +87,8 @@ if (sessionUserActive()) {
                         <i class="fas fa-arrow-left" aria-hidden="true"></i>
                     </button>
                 </form>
+
+                <button type="button" class="install" data-pwa-install hidden><i class="fas fa-download"></i> تثبيت التطبيق على الجهاز</button>
 
                 <details class="forgot">
                     <summary>نسيت كلمة المرور؟</summary>
