@@ -189,6 +189,9 @@ if ($_POST && $action === 'add') {
         
         if ($result) {
             $treatment_id = $pdo->lastInsertId();
+
+            // قد يكون للمريض رصيد زائد يُخصم من المستحق على العلاج الجديد
+            updatePatientPaymentStatuses($_POST['patient_id']);
             
             // تحديث حالة الموعد إذا كان مرتبطاً بموعد
             if (!empty($_POST['appointment_id'])) {

@@ -21,28 +21,28 @@ $navItems = [
         'label' => 'الرئيسية',
         'badge' => null
     ],
-    'appointments' => [
-        'url' => 'appointments.php',
-        'icon' => 'fas fa-calendar-check',
-        'label' => 'المواعيد',
-        'badge' => null
-    ],
-    'follow_ups' => [
-        'url' => 'follow_ups.php',
-        'icon' => 'fas fa-calendar-alt',
-        'label' => 'المتابعات',
-        'badge' => null
-    ],
     'patients' => [
         'url' => 'patients.php',
         'icon' => 'fas fa-users',
         'label' => 'المرضى',
         'badge' => null
     ],
+    'appointments' => [
+        'url' => 'appointments.php',
+        'icon' => 'fas fa-calendar-check',
+        'label' => 'المواعيد',
+        'badge' => null
+    ],
     'waiting_list' => [
         'url' => 'waiting_list.php',
         'icon' => 'fas fa-clock',
         'label' => 'قائمة الانتظار',
+        'badge' => null
+    ],
+    'follow_ups' => [
+        'url' => 'follow_ups.php',
+        'icon' => 'fas fa-calendar-alt',
+        'label' => 'المتابعات',
         'badge' => null
     ]
 ];

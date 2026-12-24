@@ -28,6 +28,12 @@ $navItems = [
         'label' => 'الرئيسية',
         'badge' => null
     ],
+    'patients' => [
+        'url' => $doctorBase . 'patients.php',
+        'icon' => 'fas fa-users',
+        'label' => 'المرضى',
+        'badge' => null
+    ],
     'appointments' => [
         'url' => $doctorBase . 'appointments.php',
         'icon' => 'fas fa-calendar-check',
@@ -44,12 +50,6 @@ $navItems = [
         'url' => $doctorBase . 'follow_ups.php',
         'icon' => 'fas fa-user-clock',
         'label' => 'المتابعات',
-        'badge' => null
-    ],
-    'patients' => [
-        'url' => $doctorBase . 'patients.php',
-        'icon' => 'fas fa-users',
-        'label' => 'المرضى',
         'badge' => null
     ],
     'patient_balance' => [
