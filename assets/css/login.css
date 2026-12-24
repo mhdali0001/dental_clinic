@@ -1,0 +1,89 @@
+/* صفحة تسجيل الدخول (index.php) — ألوان الهوية: design/Visual Identity.png */
+:root { --blue: #0B5ED7; --navy: #06326B; --teal: #06A89F; --ink: #1F2937; --muted: #64748B; --line: #D8E3F0; }
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+body { font-family: 'Almarai', 'Segoe UI', Tahoma, sans-serif; color: var(--ink); background: #fff; -webkit-font-smoothing: antialiased; }
+input, button { font: inherit; color: inherit; }
+
+.login { display: grid; grid-template-columns: minmax(440px, 46%) 1fr; min-height: 100vh; min-height: 100dvh; }
+
+/* ---------- النموذج ---------- */
+.login-side { display: flex; flex-direction: column; align-items: center; padding: 32px 24px 20px; }
+.login-box { width: 100%; max-width: 380px; margin: auto 0; animation: in .45s ease-out; }
+@keyframes in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .login-box { animation: none; } }
+
+.brand { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 36px; }
+.brand img { width: 62px; }
+.wordmark { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 38px; line-height: 1; color: var(--navy); }
+.wordmark span { color: var(--teal); }
+.wordmark-sub { font-family: 'Montserrat', sans-serif; font-weight: 600; font-size: 7.6px; color: var(--navy); margin-top: 4px; white-space: nowrap; }
+
+h1 { font-size: 27px; font-weight: 800; color: var(--navy); }
+.lead { margin: 8px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.7; }
+
+.alert { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; padding: 12px 14px; border: 1px solid; border-radius: 12px; font-size: 14px; font-weight: 700; }
+.alert.is-error { background: #FEF3F2; border-color: #FECDCA; color: #B42318; }
+.alert.is-success { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+
+.label { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 700; }
+.input { display: flex; align-items: center; gap: 12px; height: 54px; margin-bottom: 18px; padding-inline: 16px; border: 1.5px solid var(--line); border-radius: 12px; background: #F9FBFE; transition: border-color .2s, box-shadow .2s, background-color .2s; }
+.input:focus-within { border-color: var(--blue); background: #fff; box-shadow: 0 0 0 4px rgba(11, 94, 215, .12); }
+.input > i { width: 18px; text-align: center; color: #8AA0BC; }
+.input:focus-within > i { color: var(--blue); }
+.input input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 16px; text-align: right; }
+.input input::placeholder { color: #94A3B8; font-size: 14px; }
+.input input:-webkit-autofill { -webkit-box-shadow: 0 0 0 40px #fff inset; }
+.input button { display: grid; place-items: center; width: 38px; height: 38px; margin-inline-end: -8px; border: 0; border-radius: 10px; background: none; color: #7C91AD; cursor: pointer; }
+.input button:hover { background: #EEF4FC; color: var(--blue); }
+.input button:focus-visible { outline: 2px solid var(--blue); }
+.caps { margin: -8px 0 14px; font-size: 13px; color: #A15C00; }
+
+.remember { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); cursor: pointer; user-select: none; }
+.remember input { width: 17px; height: 17px; accent-color: var(--blue); cursor: pointer; }
+
+.submit { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 54px; margin-top: 22px; border: 0; border-radius: 12px; background: linear-gradient(to left, #0FA9A1, #0B5ED7); color: #fff; font-size: 16px; font-weight: 800; cursor: pointer; box-shadow: 0 10px 22px rgba(11, 94, 215, .22); transition: filter .2s, box-shadow .2s, transform .2s; }
+.submit:hover { filter: brightness(1.07); box-shadow: 0 14px 28px rgba(11, 94, 215, .3); transform: translateY(-1px); }
+.submit:focus-visible { outline: 3px solid rgba(11, 94, 215, .45); outline-offset: 2px; }
+.submit:disabled { cursor: wait; opacity: .75; transform: none; }
+
+.forgot { margin-top: 20px; text-align: center; font-size: 14px; }
+.forgot summary { display: inline-block; list-style: none; padding: 6px; color: var(--blue); font-weight: 700; cursor: pointer; }
+.forgot summary::-webkit-details-marker { display: none; }
+.forgot summary:hover { text-decoration: underline; }
+.forgot p { margin-top: 8px; padding: 11px 14px; background: #F2F7FD; border: 1px solid #E1EBF6; border-radius: 10px; color: #365A84; font-size: 13px; line-height: 1.7; }
+
+footer { margin-top: 24px; font-size: 12px; color: #94A3B8; text-align: center; }
+
+/* ---------- اللوحة التعريفية: صورة تتلاشى في لون الهوية ---------- */
+.hero { --deep: #062A5A; position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; background: var(--deep); color: #fff; }
+.hero-photo { position: absolute; inset: 0 0 auto; width: 100%; height: 68%; object-fit: cover; object-position: 55% top; }
+.hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6, 42, 90, .04) 30%, rgba(6, 42, 90, .55) 48%, rgba(6, 42, 90, .92) 60%, var(--deep) 68%); }
+.hero-text { position: relative; z-index: 1; padding: 0 clamp(32px, 5vw, 80px) clamp(36px, 7vh, 72px); }
+.hero h2 { font-size: clamp(26px, 2.5vw, 38px); font-weight: 800; line-height: 1.5; }
+.hero p { margin-top: 10px; font-size: 16px; line-height: 1.8; color: #BDD3F0; }
+.hero ul { display: flex; flex-wrap: wrap; gap: 14px 36px; margin-top: 28px; padding-top: 22px; border-top: 1px solid rgba(255, 255, 255, .16); list-style: none; }
+.hero li { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: #E4EEFC; }
+.hero li i { color: #5EEAD4; font-size: 15px; }
+
+/* شاشة قصيرة */
+@media (max-height: 800px) {
+    .brand { margin-bottom: 22px; }
+    .lead { margin-bottom: 18px; }
+    .input, .submit { height: 50px; }
+    .input { margin-bottom: 14px; }
+    .hero p { margin-top: 4px; }
+    .hero ul { margin-top: 18px; padding-top: 16px; }
+}
+
+/* ---------- الأجهزة اللوحية والهاتف ---------- */
+@media (max-width: 900px) {
+    .login { grid-template-columns: minmax(0, 1fr); background: linear-gradient(180deg, var(--navy) 0, #0B4A99 190px, #F2F7FD 190px); }
+    .hero { display: none; }
+    .login-side { padding: 26px 14px 18px; }
+    .login-box { max-width: 440px; margin: 0; padding: 26px 20px; background: #fff; border-radius: 22px; box-shadow: 0 18px 44px rgba(6, 50, 107, .16); }
+    .brand { margin-bottom: 24px; }
+    h1 { font-size: 23px; text-align: center; }
+    .lead { text-align: center; }
+    footer { margin-top: auto; padding-top: 20px; }
+}
