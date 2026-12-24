@@ -1,12 +1,13 @@
 // Service Worker لتطبيق EDSM
 // لا تُخزَّن أي صفحة PHP ولا أي رد من الـ API: فيها بيانات المرضى والحسابات ويجب أن تأتي من الخادم دائماً.
-// يُخزَّن فقط: ملفات assets الثابتة وصفحة «لا يوجد اتصال».
-const CACHE = 'edsm-v1';
+// يُخزَّن فقط: ملفات assets الثابتة وشاشة الإدخال دون اتصال (لا تحتوي بيانات من الخادم).
+const CACHE = 'edsm-v2';
 const OFFLINE = new URL('offline.html', self.location).href;
+const PRECACHE = ['offline.html', 'assets/js/pwa.js', 'assets/js/offline.js'].map(p => new URL(p, self.location).href);
 const ASSETS = new URL('assets/', self.location).pathname;
 
 self.addEventListener('install', e => {
-    e.waitUntil(caches.open(CACHE).then(c => c.add(new Request(OFFLINE, { cache: 'reload' }))).then(() => self.skipWaiting()));
+    e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -18,11 +19,12 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
     const req = e.request;
     if (req.method !== 'GET') return; // الحفظ والدفع يذهبان إلى الخادم مباشرة
+    const url = new URL(req.url);
     if (req.mode === 'navigate') {
-        e.respondWith(fetch(req).catch(() => caches.match(OFFLINE)));
+        // التحويل (بدل الرد المباشر) يبقي الروابط النسبية داخل الشاشة صحيحة
+        e.respondWith(fetch(req).catch(() => url.href === OFFLINE ? caches.match(OFFLINE) : Response.redirect(OFFLINE)));
         return;
     }
-    const url = new URL(req.url);
     if (url.origin === self.location.origin && url.pathname.startsWith(ASSETS)) e.respondWith(asset(e, url));
 });
 
@@ -39,7 +41,8 @@ async function asset(e, url) {
         }
         return res;
     });
-    if (!hit) return fresh;
+    // دون اتصال: أي نسخة من الملف أفضل من لا شيء
+    if (!hit) return fresh.catch(async err => (await cache.match(e.request, { ignoreSearch: true })) || Promise.reject(err));
     e.waitUntil(fresh.catch(() => {}));
     return hit;
 }

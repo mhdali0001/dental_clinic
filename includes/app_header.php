@@ -33,9 +33,7 @@ $appLogoutAttr = !empty($appLogoutConfirm) ? 'onclick="if (!confirm(\'هل تر�
 $appDays = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 ?>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Almarai:wght@400;700;800&display=swap" rel="stylesheet">
+<link href="<?= $appAssetBase ?>vendor/fonts/fonts.css" rel="stylesheet">
 <link href="<?= $appAssetBase ?>css/edsm.css?v=<?= filemtime(__DIR__ . '/../assets/css/edsm.css') ?>" rel="stylesheet">
 <link href="<?= $appAssetBase ?>css/edsm-mobile.css?v=<?= filemtime(__DIR__ . '/../assets/css/edsm-mobile.css') ?>" rel="stylesheet" media="screen and (max-width: 1023px)">
 <script src="<?= $appAssetBase ?>js/edsm-mobile.js?v=<?= filemtime(__DIR__ . '/../assets/js/edsm-mobile.js') ?>" defer></script>

@@ -191,8 +191,8 @@ function sortHeader($label, $key, $sort, $dir) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $pageTitle ?> - عيادة الأسنان</title>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="../assets/vendor/tailwind-2.2.19.min.css" rel="stylesheet">
+    <link href="../assets/vendor/fontawesome/css/all.min.css" rel="stylesheet">
     <link href="../assets/css/patients-mobile.css?v=<?= filemtime(__DIR__ . '/../assets/css/patients-mobile.css') ?>" rel="stylesheet">
 </head>
 <body class="bg-gray-50">

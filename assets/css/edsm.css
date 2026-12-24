@@ -221,6 +221,9 @@ input:focus, select:focus, textarea:focus { outline: none; }
 .edsm-menu-panel .edsm-danger { color: #DC2626; }
 [data-pwa-install][hidden] { display: none !important; }
 button.edsm-sheet-item { font-family: inherit; cursor: pointer; }
+.edsm-pending { position: fixed; z-index: 60; left: 16px; bottom: calc(var(--m-bottom, 0px) + 16px); padding: 10px 16px; border-radius: 999px; background: #B45309; color: #fff; font-size: 14px; font-weight: 700; box-shadow: 0 8px 20px rgba(0, 0, 0, .2); }
+.edsm-pending:hover { color: #fff; }
+.edsm-pending[hidden] { display: none; }
 
 /* user: [name/role] [avatar] [chevron] */
 .edsm-user {

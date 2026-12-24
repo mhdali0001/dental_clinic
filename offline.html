@@ -4,27 +4,109 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#06326B">
-<title>لا يوجد اتصال - EDSM</title>
+<title>إدخال دون اتصال - EDSM</title>
 <style>
-    * { box-sizing: border-box; margin: 0; }
-    body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: #062A5A; color: #fff; font-family: Almarai, Tahoma, sans-serif; text-align: center; }
-    svg { width: 72px; height: 72px; color: #5EEAD4; }
-    h1 { margin-top: 20px; font-size: 24px; }
-    p { margin-top: 12px; line-height: 1.9; color: #BDD3F0; }
-    button { margin-top: 28px; min-width: 200px; height: 50px; border: 0; border-radius: 12px; background: #fff; color: #06326B; font: 700 16px Almarai, Tahoma, sans-serif; cursor: pointer; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #F2F6FC; color: #13243D; font-family: Almarai, Tahoma, sans-serif; line-height: 1.6; }
+    [hidden] { display: none !important; }
+    header { background: #06326B; color: #fff; padding: calc(16px + env(safe-area-inset-top)) 16px 16px; }
+    .wrap { max-width: 640px; margin: 0 auto; }
+    h1 { font-size: 20px; }
+    #state { font-size: 13.5px; color: #BDD3F0; }
+    main { padding: 16px 16px 48px; }
+    nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    nav button { padding: 11px 4px; border: 1px solid #D5E3F5; border-radius: 12px; background: #fff; color: #06326B; font: 700 14px inherit; font-family: inherit; cursor: pointer; }
+    nav button[aria-pressed="true"] { background: #0B5ED7; border-color: #0B5ED7; color: #fff; }
+    .card { margin-top: 12px; padding: 16px; background: #fff; border: 1px solid #E3ECF6; border-radius: 16px; }
+    label { display: block; margin-top: 12px; font-size: 13.5px; font-weight: 700; }
+    input, select, textarea { width: 100%; margin-top: 4px; padding: 11px 12px; border: 1px solid #CFDDF0; border-radius: 10px; background: #fff; color: inherit; font: 16px Almarai, Tahoma, sans-serif; }
+    input[type="tel"] { direction: ltr; text-align: right; }
+    .btn { min-height: 46px; padding: 0 18px; border: 0; border-radius: 12px; background: #06326B; color: #fff; font: 700 15px Almarai, Tahoma, sans-serif; cursor: pointer; }
+    .btn.wide { width: 100%; margin-top: 18px; }
+    .btn.light { background: #EAF2FD; color: #06326B; }
+    .msg { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #E7F8F1; color: #0B6B4A; font-weight: 700; font-size: 14px; }
+    .msg a { color: inherit; }
+    .msg.warn { background: #FFF4E0; color: #8A5200; }
+    h2 { margin-top: 24px; font-size: 16px; }
+    li { list-style: none; margin-top: 8px; padding: 12px; background: #fff; border: 1px solid #E3ECF6; border-radius: 12px; }
+    li small { display: block; color: #5B7090; }
+    li.error { border-color: #F3B4B4; background: #FFF6F6; }
+    li.error small.why { color: #B91C1C; font-weight: 700; }
+    li div { display: flex; gap: 8px; margin-top: 8px; }
+    li button { min-height: 36px; padding: 0 14px; font-size: 13px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 </style>
 </head>
 <body>
-<main>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5-2.8M19 12.9a10 10 0 0 0-2-1.6M2 9.3a15 15 0 0 1 4.3-2.6M22 9.3a15 15 0 0 0-11-4.2M12 20h.01"/>
-    </svg>
-    <h1>لا يوجد اتصال بالخادم</h1>
-    <p>تحقق من الشبكة أو من تشغيل جهاز العيادة.<br>تعود الصفحة تلقائياً عند رجوع الاتصال.</p>
-    <button type="button" onclick="location.reload()">إعادة المحاولة</button>
+<header>
+    <div class="wrap">
+        <h1>إدخال دون اتصال</h1>
+        <p id="state" aria-live="polite"></p>
+    </div>
+</header>
+<main class="wrap">
+    <nav>
+        <button type="button" data-tab="patient" aria-pressed="true">مريض جديد</button>
+        <button type="button" data-tab="appointment" aria-pressed="false">موعد</button>
+        <button type="button" data-tab="waiting" aria-pressed="false">قائمة الانتظار</button>
+    </nav>
+
+    <form class="card" id="form" autocomplete="off">
+        <label data-for="appointment waiting" hidden>مريض أضفته الآن ولم يُرسل
+            <select id="pick"></select>
+        </label>
+        <label>اسم المريض *
+            <input name="name" required maxlength="100">
+        </label>
+        <label>رقم الهاتف *
+            <input name="phone" type="tel" inputmode="tel" required maxlength="25">
+        </label>
+
+        <div data-for="patient">
+            <label>الجنس *
+                <select name="gender" required><option value="">اختر</option><option value="male">ذكر</option><option value="female">أنثى</option></select>
+            </label>
+            <label>تاريخ الميلاد <input name="date_of_birth" type="date"></label>
+            <label>العمر <input name="age" type="number" min="1" max="150" inputmode="numeric"></label>
+            <label>هاتف الطوارئ <input name="emergency_contact" type="tel" inputmode="tel" maxlength="25"></label>
+            <label>العنوان <input name="address" maxlength="300"></label>
+            <label>التاريخ المرضي <textarea name="medical_history" rows="3"></textarea></label>
+        </div>
+
+        <div data-for="appointment" hidden>
+            <label>اليوم * <input name="appointment_date" type="date" required></label>
+            <label>الوقت * <input name="appointment_time" type="time" required></label>
+            <label>الإجراء *
+                <select name="treatment_type" required>
+                    <option value="">اختر الإجراء</option>
+                    <option>فحص عام</option><option>تنظيف أسنان</option><option>حشو أسنان</option><option>علاج جذور</option><option>خلع أسنان</option><option>زراعة أسنان</option><option>تقويم أسنان</option><option>تبييض أسنان</option><option>أخرى</option>
+                </select>
+            </label>
+            <label>المدة
+                <select name="estimated_duration"><option value="15">15 دقيقة</option><option value="30" selected>30 دقيقة</option><option value="45">45 دقيقة</option><option value="60">60 دقيقة</option><option value="90">90 دقيقة</option><option value="120">120 دقيقة</option></select>
+            </label>
+        </div>
+
+        <div data-for="waiting" hidden>
+            <label>الأولوية
+                <select name="priority"><option value="normal">عادية</option><option value="urgent">مستعجلة</option><option value="emergency">طارئة</option></select>
+            </label>
+        </div>
+
+        <label data-for="appointment waiting" hidden>ملاحظات <textarea name="notes" rows="2"></textarea></label>
+        <button type="submit" class="btn wide">حفظ على الجهاز</button>
+        <p class="msg" id="saved" role="status" hidden></p>
+    </form>
+
+    <h2>بانتظار الإرسال (<span id="count">0</span>)</h2>
+    <p class="msg warn" id="login" hidden>انتهت جلسة الدخول. <a href="index.php">سجّل الدخول</a> وتُرسل البيانات تلقائياً.</p>
+    <ul id="list"></ul>
+    <div class="actions">
+        <button type="button" class="btn" id="send">إرسال الآن</button>
+        <button type="button" class="btn light" onclick="location.href = 'index.php'">العودة إلى البرنامج</button>
+    </div>
 </main>
-<script>
-    window.addEventListener('online', function () { location.reload(); });
-</script>
+<script src="assets/js/pwa.js"></script>
+<script src="assets/js/offline.js"></script>
 </body>
 </html>
