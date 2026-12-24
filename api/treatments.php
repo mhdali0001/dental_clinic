@@ -28,6 +28,10 @@ try {
         default:
             throw new Exception('Method not allowed');
     }
+} catch (PDOException $e) {
+    // لا يظهر نص خطأ قاعدة البيانات للمستخدم
+    error_log('API: ' . $e->getMessage());
+    echo json_encode(['success' => false, 'message' => 'خطأ في قاعدة البيانات']);
 } catch (Exception $e) {
     echo json_encode([
         'success' => false,
@@ -42,7 +46,7 @@ function handleGetRequest() {
         // Get treatments for specific patient
         $patientId = (int)$_GET['patient_id'];
         
-        $treatments = getPatientTreatments($patientId);
+        $treatments = hideTreatmentMoney(getPatientTreatments($patientId));
         
         echo json_encode([
             'success' => true,
@@ -67,7 +71,7 @@ function handleGetRequest() {
         
         echo json_encode([
             'success' => true,
-            'treatment' => $treatment
+            'treatment' => hideTreatmentMoney([$treatment])[0]
         ]);
         
     } else {
@@ -90,7 +94,7 @@ function handleGetRequest() {
         $query .= " ORDER BY t.treatment_date DESC, t.created_at DESC LIMIT ?";
         $params[] = $limit;
         
-        $treatments = $db->select($query, $params);
+        $treatments = hideTreatmentMoney($db->select($query, $params) ?: []);
         
         echo json_encode([
             'success' => true,
@@ -100,6 +104,7 @@ function handleGetRequest() {
 }
 
 function handlePostRequest() {
+    $_POST += array_fill_keys(['patient_id', 'treatment_date', 'treatment_type', 'diagnosis', 'treatment_details'], '');
     // Add new treatment (doctors only)
     if ($_SESSION['user_role'] !== 'doctor') {
         throw new Exception('غير مسموح لك بإضافة العلاجات');
@@ -108,15 +113,15 @@ function handlePostRequest() {
     $data = [
         'patient_id' => (int)$_POST['patient_id'],
         'appointment_id' => isset($_POST['appointment_id']) ? (int)$_POST['appointment_id'] : null,
-        'treatment_date' => sanitizeInput($_POST['treatment_date']),
-        'treatment_type' => sanitizeInput($_POST['treatment_type']),
-        'symptoms' => sanitizeInput($_POST['symptoms'] ?? ''),
-        'diagnosis' => sanitizeInput($_POST['diagnosis']),
-        'treatment_details' => sanitizeInput($_POST['treatment_details']),
-        'medications' => sanitizeInput($_POST['medications'] ?? ''),
-        'cost' => !empty($_POST['cost']) ? (float)$_POST['cost'] : null,
-        'next_appointment_date' => !empty($_POST['next_appointment_date']) ? sanitizeInput($_POST['next_appointment_date']) : null,
-        'notes' => sanitizeInput($_POST['notes'] ?? '')
+        'treatment_date' => trim($_POST['treatment_date']),
+        'treatment_type' => trim($_POST['treatment_type']),
+        'symptoms' => trim($_POST['symptoms'] ?? ''),
+        'diagnosis' => trim($_POST['diagnosis']),
+        'treatment_details' => trim($_POST['treatment_details']),
+        'medications' => trim($_POST['medications'] ?? ''),
+        'cost' => !empty($_POST['cost']) ? (float)parseMoney($_POST['cost']) : null,
+        'next_appointment_date' => !empty($_POST['next_appointment_date']) ? trim($_POST['next_appointment_date']) : null,
+        'notes' => trim($_POST['notes'] ?? '')
     ];
     
     // Validation
@@ -177,6 +182,7 @@ function handlePutRequest() {
     }
     
     parse_str(file_get_contents("php://input"), $putData);
+    $putData += array_fill_keys(['patient_id', 'treatment_date', 'treatment_type', 'diagnosis', 'treatment_details'], '');
     
     if (!isset($putData['id'])) {
         throw new Exception('معرف العلاج مطلوب');
@@ -197,15 +203,15 @@ function handlePutRequest() {
     }
     
     $data = [
-        'treatment_date' => sanitizeInput($putData['treatment_date']),
-        'treatment_type' => sanitizeInput($putData['treatment_type']),
-        'symptoms' => sanitizeInput($putData['symptoms'] ?? ''),
-        'diagnosis' => sanitizeInput($putData['diagnosis']),
-        'treatment_details' => sanitizeInput($putData['treatment_details']),
-        'medications' => sanitizeInput($putData['medications'] ?? ''),
-        'cost' => !empty($putData['cost']) ? (float)$putData['cost'] : null,
-        'next_appointment_date' => !empty($putData['next_appointment_date']) ? sanitizeInput($putData['next_appointment_date']) : null,
-        'notes' => sanitizeInput($putData['notes'] ?? '')
+        'treatment_date' => trim($putData['treatment_date']),
+        'treatment_type' => trim($putData['treatment_type']),
+        'symptoms' => trim($putData['symptoms'] ?? ''),
+        'diagnosis' => trim($putData['diagnosis']),
+        'treatment_details' => trim($putData['treatment_details']),
+        'medications' => trim($putData['medications'] ?? ''),
+        'cost' => !empty($putData['cost']) ? (float)parseMoney($putData['cost']) : null,
+        'next_appointment_date' => !empty($putData['next_appointment_date']) ? trim($putData['next_appointment_date']) : null,
+        'notes' => trim($putData['notes'] ?? '')
     ];
     
     // Validation

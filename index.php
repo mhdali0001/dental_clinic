@@ -4,7 +4,7 @@ require_once 'config/database.php';
 require_once 'includes/functions.php';
 
 // تحويل المستخدمين المسجلين إلى الصفحة المناسبة
-if (isset($_SESSION['user_id'])) {
+if (sessionUserActive()) {
     if ($_SESSION['user_role'] == 'doctor') {
         header('Location: doctor/dashboard.php');
         exit;
@@ -245,6 +245,8 @@ if (isset($_SESSION['user_id'])) {
             .card-head { margin: 32px 0 28px; }
             .card-head h1 { font-size: 23px; }
         }
+        /* 16px تمنع تكبير iOS للصفحة عند الكتابة */
+        @media (max-width: 767px) { input[type="text"], input[type="password"] { font-size: 16px !important; } }
     </style>
 </head>
 <body class="min-h-screen">

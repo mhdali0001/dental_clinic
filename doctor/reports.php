@@ -13,8 +13,10 @@ $pdo = $db->getConnection();
 
 $doctor_id = $_SESSION['user_id'];
 $selected_period = $_GET['period'] ?? 'month';
-$custom_start = $_GET['start_date'] ?? '';
-$custom_end = $_GET['end_date'] ?? '';
+// تاريخ غير صالح يُهمل (يُعرض في النموذج ويدخل في الاستعلام)
+$valid_date = fn($v) => is_string($v) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m) && checkdate((int)$m[2], (int)$m[3], (int)$m[1]) ? $v : '';
+$custom_start = $valid_date($_GET['start_date'] ?? '');
+$custom_end = $valid_date($_GET['end_date'] ?? '');
 
 // تحديد الفترة الزمنية
 switch ($selected_period) {
@@ -209,18 +211,18 @@ try {
                 ['إجمالي العلاجات', (int)$treatment_stats['total_treatments']],
                 ['المرضى المعالجون', (int)$treatment_stats['unique_patients']],
                 ['المرضى الجدد', $new_patients_count],
-                ['إجمالي الإيرادات (ل.س)', (float)$treatment_stats['total_revenue']],
+                ['إجمالي قيمة العلاجات (ل.س)', (float)$treatment_stats['total_revenue']],
                 ['المبلغ المحصل (ل.س)', (float)$total_collected],
                 ['المبلغ المستحق (ل.س)', max(0.0, $treatment_stats['total_revenue'] - $total_collected)],
                 ['متوسط التكلفة (ل.س)', round((float)$treatment_stats['avg_cost'], 2)],
             ],
             'المرضى' => array_merge([['اسم المريض', 'رقم الهاتف', 'عدد العلاجات', 'إجمالي التكلفة (ل.س)']],
                 array_map(fn($p) => [trim($p['name']), trim((string)$p['phone']), (int)$p['treatments_count'], (float)$p['total_cost']], $period_patients)),
-            'أنواع العلاجات' => array_merge([['نوع العلاج', 'عدد العلاجات', 'إجمالي الإيرادات (ل.س)']],
+            'أنواع العلاجات' => array_merge([['نوع العلاج', 'عدد العلاجات', 'إجمالي قيمة العلاجات (ل.س)']],
                 array_map(fn($t) => [$t['treatment_type'], (int)$t['count'], (float)$t['revenue']], $treatment_types)),
             'طرق الدفع' => array_merge([['طريقة الدفع', 'عدد الدفعات', 'المبلغ (ل.س)']],
                 array_map(fn($m) => [PAYMENT_METHODS[$m['payment_method']] ?? $m['payment_method'], (int)$m['method_count'], (float)$m['total_collected']], $payment_methods)),
-            'الإيرادات اليومية' => array_merge([['التاريخ', 'عدد العلاجات', 'الإيرادات (ل.س)']],
+            'قيمة العلاجات اليومية' => array_merge([['التاريخ', 'عدد العلاجات', 'قيمة العلاجات (ل.س)']],
                 array_map(fn($d) => [$d['treatment_date'], (int)$d['treatments_count'], (float)$d['daily_revenue']], $daily_stats)),
         ]);
     }
@@ -232,7 +234,7 @@ try {
 // Header configuration
 $pageTitle = 'التقارير الطبية';
 $pageIcon = 'fas fa-chart-bar';
-$pageSubtitle = 'تقارير مفصلة عن العلاجات والإيرادات';
+$pageSubtitle = 'تقارير مفصلة عن العلاجات وقيمتها';
 $currentPage = 'reports';
 ?>
 
@@ -338,7 +340,7 @@ $currentPage = 'reports';
             <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-green-500 report-card">
                 <div class="flex items-center justify-between">
                     <div>
-                        <p class="text-sm font-medium text-gray-600">إجمالي الإيرادات</p>
+                        <p class="text-sm font-medium text-gray-600">إجمالي قيمة العلاجات</p>
                         <p class="text-3xl font-bold text-green-600"><?= safe_number_format($treatment_stats['total_revenue'], 2) ?></p>
                         <p class="text-xs text-gray-500 mt-1">ليرة سورية</p>
                     </div>
@@ -381,7 +383,7 @@ $currentPage = 'reports';
             <div class="bg-white rounded-lg shadow-lg p-6 fade-in report-card">
                 <h3 class="text-xl font-bold text-gray-800 mb-4">
                     <i class="fas fa-chart-line text-blue-600 ml-2"></i>
-                    الإيرادات اليومية
+                    قيمة العلاجات اليومية
                 </h3>
                 <div class="chart-container">
                     <canvas id="revenueChart"></canvas>
@@ -515,7 +517,7 @@ $currentPage = 'reports';
                         <tr>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">نوع العلاج</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">عدد العلاجات</th>
-                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">إجمالي الإيرادات</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">إجمالي قيمة العلاجات</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">متوسط التكلفة</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">النسبة</th>
                         </tr>
@@ -623,7 +625,7 @@ $currentPage = 'reports';
             <div class="bg-white rounded-lg shadow-lg p-6 fade-in report-card">
                 <h4 class="text-lg font-bold text-gray-800 mb-4">
                     <i class="fas fa-chart-line text-blue-600 ml-2"></i>
-                    متوسط الإيرادات اليومية
+                    متوسط قيمة العلاجات اليومية
                 </h4>
                 <div class="text-center">
                     <?php 
@@ -677,9 +679,9 @@ $currentPage = 'reports';
     </div>
 
     <script>
-        // رسم بياني للإيرادات اليومية
+        // رسم بياني لقيمة العلاجات اليومية
         document.addEventListener('DOMContentLoaded', function() {
-            // بيانات الإيرادات اليومية
+            // بيانات قيمة العلاجات اليومية
             const dailyData = <?= json_encode($daily_stats ?? []) ?>;
             const dates = dailyData.map(item => {
                 const [, month, day] = item.treatment_date.split('-');
@@ -687,14 +689,14 @@ $currentPage = 'reports';
             });
             const revenues = dailyData.map(item => parseFloat(item.daily_revenue || 0));
 
-            // رسم بياني للإيرادات
+            // رسم بياني لقيمة العلاجات
             const revenueCtx = document.getElementById('revenueChart').getContext('2d');
             new Chart(revenueCtx, {
                 type: 'line',
                 data: {
                     labels: dates,
                     datasets: [{
-                        label: 'الإيرادات اليومية (ليرة سورية)',
+                        label: 'قيمة العلاجات اليومية (ليرة سورية)',
                         data: revenues,
                         borderColor: 'rgb(59, 130, 246)',
                         backgroundColor: 'rgba(59, 130, 246, 0.1)',

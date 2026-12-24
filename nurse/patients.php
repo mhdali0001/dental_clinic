@@ -21,6 +21,19 @@ if ($_POST && $action === 'add') {
 }
 if ($_POST && $action === 'add' && !$error_message) {
     try {
+        // الإرسال المكرر للنموذج نفسه لا يضيف المريض مرة ثانية
+        $stmt = $pdo->prepare("SELECT id FROM patients WHERE name = ? AND phone = ? AND status = 'active' AND created_at >= NOW() - INTERVAL 1 MINUTE");
+        $stmt->execute([$_POST['name'], $_POST['phone']]);
+        if ($duplicate_id = $stmt->fetchColumn()) {
+            if ($_SESSION['user_role'] === 'doctor') {
+                header('Location: ../doctor/patient_profile.php?id=' . (int)$duplicate_id);
+            } else {
+                $_SESSION['patients_success'] = "تم إضافة المريض بنجاح";
+                header('Location: patients.php');
+            }
+            exit;
+        }
+
         $pdo->beginTransaction();
 
         // Check if date_of_birth column exists
@@ -140,8 +153,10 @@ if ($_POST && $action === 'add' && !$error_message) {
                 exit;
             }
 
-            $success_message = "تم إضافة المريض بنجاح";
-            $action = ''; // إخفاء النموذج
+            // إعادة توجيه حتى لا يكرر تحديث الصفحة الإضافة
+            $_SESSION['patients_success'] = "تم إضافة المريض بنجاح";
+            header('Location: patients.php');
+            exit;
         }
     } catch (PDOException $e) {
         $pdo->rollBack();
@@ -171,6 +186,11 @@ function createBirthdayFollowup($pdo, $patient_id, $followup_date) {
         // Log error but don't fail the patient creation
         error_log("Failed to create birthday follow-up: " . $e->getMessage());
     }
+}
+
+if (isset($_SESSION['patients_success'])) {
+    $success_message = $_SESSION['patients_success'];
+    unset($_SESSION['patients_success']);
 }
 
 // البحث والفلترة

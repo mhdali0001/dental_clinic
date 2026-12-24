@@ -48,7 +48,8 @@ if ($date_to) {
 }
 
 if ($doctor_id !== 'all') {
-    $where_conditions[] = "p.created_by = ?";
+    // الإيراد يتبع الطبيب المعالج ولو سجّلت السكرتيرة الدفعة
+    $where_conditions[] = "p.treatment_id IN (SELECT id FROM treatments WHERE doctor_id = ?)";
     $params[] = $doctor_id;
 }
 
@@ -126,7 +127,8 @@ try {
                     COALESCE(SUM(CASE WHEN p.payment_method = 'cash' THEN p.amount ELSE 0 END), 0) as cash_revenue,
                     COALESCE(SUM(CASE WHEN p.payment_method = 'card' THEN p.amount ELSE 0 END), 0) as card_revenue
                 FROM payments p
-                LEFT JOIN users u ON p.created_by = u.id
+                JOIN treatments t ON p.treatment_id = t.id
+                JOIN users u ON t.doctor_id = u.id
                 WHERE {$where_clause} AND u.role = 'doctor'
                 GROUP BY u.id, u.full_name
                 ORDER BY total_revenue DESC
@@ -171,7 +173,7 @@ try {
                         COALESCE(SUM(CASE WHEN p.payment_method = 'insurance' THEN p.amount ELSE 0 END), 0) as insurance_revenue
                     FROM payments p
                     WHERE DATE(p.payment_date) = ?
-                    " . ($doctor_id !== 'all' ? "AND p.created_by = ?" : "") . "
+                    " . ($doctor_id !== 'all' ? "AND p.treatment_id IN (SELECT id FROM treatments WHERE doctor_id = ?)" : "") . "
                     " . ($payment_method !== 'all' ? "AND p.payment_method = ?" : "") . "
                     GROUP BY DATE(p.payment_date)
                 ");
@@ -235,7 +237,7 @@ try {
             SELECT COALESCE(SUM(amount), 0) as revenue, COUNT(id) as payments
             FROM payments
             WHERE DATE(payment_date) = ?
-            " . ($doctor_id !== 'all' ? "AND created_by = ?" : "")
+            " . ($doctor_id !== 'all' ? "AND treatment_id IN (SELECT id FROM treatments WHERE doctor_id = ?)" : "")
         );
 
         $chart_params = [$date];

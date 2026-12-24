@@ -184,6 +184,20 @@ if ($_POST && $action === 'add_payment') {
         $payment_treatment_id = validatePaymentInput($pdo, $payment_patient_id, $payment_methods);
         $payment_date = validatePaymentDate($_POST['payment_date'] ?? $today, $today);
 
+        // الإرسال المكرر للنموذج نفسه خلال ثوانٍ لا يسجل الدفعة مرتين
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*) FROM payments
+            WHERE patient_id = ? AND treatment_id = ? AND amount = ? AND payment_method = ? AND created_by = ?
+              AND COALESCE(receipt_number, '') = ? AND COALESCE(notes, '') = ?
+              AND payment_date BETWEEN TIMESTAMP(?, CURTIME()) - INTERVAL 10 SECOND AND TIMESTAMP(?, CURTIME())
+        ");
+        $stmt->execute([$payment_patient_id, $payment_treatment_id, $_POST['amount'], $_POST['payment_method'], $_SESSION['user_id'],
+            $_POST['receipt_number'] ?? '', $_POST['notes'] ?? '', $payment_date, $payment_date]);
+        if ($stmt->fetchColumn()) {
+            header('Location: ' . patientAccountUrl($payment_patient_id));
+            exit;
+        }
+
         $stmt = $pdo->prepare("
             INSERT INTO payments (patient_id, treatment_id, amount, payment_method, payment_date, receipt_number, notes, created_by)
             VALUES (?, ?, ?, ?, TIMESTAMP(?, CURTIME()), ?, ?, ?)

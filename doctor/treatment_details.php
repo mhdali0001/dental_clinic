@@ -89,7 +89,8 @@ $treatment_stages = [];
 if (!empty($treatment['treatment_stages'])) {
     $stages_json = $treatment['treatment_stages'];
     if (is_string($stages_json)) {
-        $treatment_stages = json_decode($stages_json, true) ?: [];
+        $decoded = json_decode($stages_json, true); // قد تكون قيمة مفردة لا قائمة
+        $treatment_stages = is_array($decoded) ? array_values(array_filter($decoded, 'is_array')) : [];
     }
 }
 
@@ -354,7 +355,7 @@ $currentPage = 'treatments';
                                 <h4 class="font-semibold text-gray-700 mb-2">تاريخ العلاج</h4>
                                 <p class="text-gray-900">
                                     <?= date('d/m/Y', strtotime($treatment['treatment_date'])) ?>
-                                    (<?= date('l', strtotime($treatment['treatment_date'])) ?>)
+                                    (<?= ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'][(int)date('w', strtotime($treatment['treatment_date']))] ?>)
                                 </p>
                             </div>
                             
@@ -609,19 +610,20 @@ $currentPage = 'treatments';
                     </h3>
 
                     <?php
-                        $teeth_numbers = json_decode($treatment['teeth_numbers'], true) ?: [];
-                        if (empty($teeth_numbers) && !empty($treatment['teeth_numbers'])) {
-                            $teeth_numbers = [$treatment['teeth_numbers']];
-                        }
+                        $decoded = json_decode($treatment['teeth_numbers'], true) ?? $treatment['teeth_numbers'];
+                        $teeth_numbers = array_map('strval', array_values(array_filter((array)$decoded, 'is_scalar')));
+                        // مخطط FDI: الأسنان الدائمة، ثم ما عولج من غيرها (اللبنية)
+                        $chart = array_merge(range(18, 11), range(21, 28), range(48, 41), range(31, 38));
+                        $chart = array_merge($chart, array_diff($teeth_numbers, $chart));
                     ?>
 
                     <div class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-3">
-                        <?php for ($i = 1; $i <= 32; $i++): ?>
-                            <?php $is_treated = in_array($i, $teeth_numbers) || in_array((string)$i, $teeth_numbers); ?>
+                        <?php foreach ($chart as $i): ?>
+                            <?php $is_treated = in_array((string)$i, $teeth_numbers, true); ?>
                             <div class="text-center">
                                 <div class="tooth-item w-10 h-10 mx-auto rounded-lg flex items-center justify-center text-sm font-semibold
                                     <?= $is_treated ? 'tooth-treated' : 'bg-gray-100 text-gray-500 border border-gray-300 hover:bg-gray-200' ?>">
-                                    <?= $i ?>
+                                    <?= htmlspecialchars((string)$i) ?>
                                 </div>
                                 <?php if ($is_treated): ?>
                                     <div class="text-xs text-blue-600 mt-1">
@@ -629,7 +631,7 @@ $currentPage = 'treatments';
                                     </div>
                                 <?php endif; ?>
                             </div>
-                        <?php endfor; ?>
+                        <?php endforeach; ?>
                     </div>
 
                     <?php if (!empty($teeth_numbers)): ?>
@@ -637,7 +639,7 @@ $currentPage = 'treatments';
                             <p class="text-sm text-blue-800">
                                 <i class="fas fa-info-circle ml-1"></i>
                                 <strong>الأسنان المعالجة:</strong>
-                                <?= implode(', ', array_map(function($tooth) { return 'السن رقم ' . $tooth; }, $teeth_numbers)) ?>
+                                <?= implode(', ', array_map(function($tooth) { return 'السن رقم ' . htmlspecialchars($tooth); }, $teeth_numbers)) ?>
                             </p>
                         </div>
                     <?php endif; ?>
@@ -743,7 +745,7 @@ $currentPage = 'treatments';
                                                 </span>
                                             </td>
                                             <td class="py-3 px-4 text-gray-900">
-                                                <?= $payment['receipt_number'] ?: '-' ?>
+                                                <?= htmlspecialchars((string)($payment['receipt_number'] ?: '-')) ?>
                                             </td>
                                             <td class="py-3 px-4 text-gray-900">
                                                 <?= htmlspecialchars($payment['created_by_name'] ?: 'غير معروف') ?>
@@ -816,8 +818,8 @@ $currentPage = 'treatments';
                         <div class="flex items-center">
                             <i class="fas fa-phone text-gray-500 ml-2 w-4"></i>
                             <span class="text-gray-600 text-sm">الهاتف:</span>
-                            <a href="tel:<?= $treatment['phone'] ?>" class="font-semibold text-green-600 hover:text-green-800 mr-2">
-                                <?= $treatment['phone'] ?>
+                            <a href="tel:<?= htmlspecialchars((string)($treatment['phone'])) ?>" class="font-semibold text-green-600 hover:text-green-800 mr-2">
+                                <?= htmlspecialchars((string)($treatment['phone'])) ?>
                             </a>
                         </div>
                         
@@ -837,8 +839,8 @@ $currentPage = 'treatments';
                         <div class="flex items-center">
                             <i class="fas fa-phone-alt text-gray-500 ml-2 w-4"></i>
                             <span class="text-gray-600 text-sm">هاتف الطوارئ:</span>
-                            <a href="tel:<?= $treatment['emergency_contact'] ?>" class="font-semibold text-red-600 hover:text-red-800 mr-2">
-                                <?= $treatment['emergency_contact'] ?>
+                            <a href="tel:<?= htmlspecialchars((string)($treatment['emergency_contact'])) ?>" class="font-semibold text-red-600 hover:text-red-800 mr-2">
+                                <?= htmlspecialchars((string)($treatment['emergency_contact'])) ?>
                             </a>
                         </div>
                         <?php endif; ?>

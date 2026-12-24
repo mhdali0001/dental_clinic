@@ -7,7 +7,7 @@
 //   $appUser         ['name' => ..., 'role' => ..., 'icon' => أيقونة الدور]
 //   $appLogoutUrl    رابط الخروج، $appLogoutConfirm (اختياري) لطلب تأكيد
 //   $appSettingsUrl  (اختياري) رابط الإعدادات
-//   $appQuickActions (اختياري) [['url','icon','title']] أزرار سريعة على الشاشات الصغيرة
+//   $appQuickActions (اختياري) [['url','icon','title']] أزرار سريعة على الشاشات الصغيرة، وأولها زر الإضافة وسط القائمة السفلية
 // ومتغيرات الصفحة المعتادة: $pageTitle, $pageIcon, $pageSubtitle, $breadcrumbs
 
 $appAssetBase = '../assets/';
@@ -20,6 +20,15 @@ $appUserName = trim($appUser['name'] ?? '');
 $appNotifications = array_filter($appNav, fn($item) => !empty($item['badge']) && ($item['notify'] ?? true));
 $appNotificationTotal = array_sum(array_map(fn($item) => (int)$item['badge'], $appNotifications));
 
+// القائمة السفلية (الموبايل والتابلت): أهم الصفحات بترتيب التنقل + زر إضافة في الوسط + «المزيد» لبقية الصفحات
+$appMainAction = $appQuickActions[0] ?? null;
+$appTabKeys = array_slice(array_intersect(['dashboard', 'appointments', 'patients', 'financial', 'reports', 'doctors'], array_keys($appNav)), 0, $appMainAction ? 3 : 4);
+$appTabs = array_intersect_key($appNav, array_flip($appTabKeys));
+$appMoreItems = array_diff_key($appNav, $appTabs);
+$appMoreCount = array_sum(array_map(fn($item) => (int)$item['badge'], array_intersect_key($appNotifications, $appMoreItems)));
+$appTabLabels = ['doctors' => 'الأطباء']; // تسميات أقصر للمساحة الضيقة
+$appLogoutAttr = !empty($appLogoutConfirm) ? 'onclick="if (!confirm(\'هل تريد تسجيل الخروج؟\')) return false; try { sessionStorage.clear(); } catch (e) {}"' : '';
+
 // تاريخ احتياطي من الخادم؛ يُستبدل بتاريخ جهاز المستخدم عبر JavaScript
 $appDays = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
@@ -28,6 +37,8 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Almarai:wght@400;700;800&display=swap" rel="stylesheet">
 <link href="<?= $appAssetBase ?>css/edsm.css?v=<?= filemtime(__DIR__ . '/../assets/css/edsm.css') ?>" rel="stylesheet">
+<link href="<?= $appAssetBase ?>css/edsm-mobile.css?v=<?= filemtime(__DIR__ . '/../assets/css/edsm-mobile.css') ?>" rel="stylesheet" media="screen and (max-width: 1023px)">
+<script src="<?= $appAssetBase ?>js/edsm-mobile.js?v=<?= filemtime(__DIR__ . '/../assets/js/edsm-mobile.js') ?>" defer></script>
 <script>
     // الأيقونة في تبويب المتصفح (الصفحات لا تضعها في <head>)
     (function () {
@@ -36,6 +47,13 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
         link.type = 'image/png';
         link.href = '<?= $appAssetBase ?>img/favicon.png';
         document.head.appendChild(link);
+        // لون شريط المتصفح في الهاتف، وامتداد القائمة السفلية خلف شريط الإيماءات
+        var theme = document.createElement('meta');
+        theme.name = 'theme-color';
+        theme.content = '#1A4871';
+        document.head.appendChild(theme);
+        var viewport = document.querySelector('meta[name="viewport"]');
+        if (viewport && viewport.content.indexOf('viewport-fit') < 0) viewport.content += ', viewport-fit=cover';
     })();
 </script>
 
@@ -137,8 +155,7 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
                         <a href="<?= htmlspecialchars($appSettingsUrl) ?>"><i class="fas fa-cog text-gray-500"></i> الإعدادات</a>
                         <hr>
                     <?php endif; ?>
-                    <a href="<?= htmlspecialchars($appLogoutUrl ?? '../logout.php') ?>" class="edsm-danger"
-                       <?= !empty($appLogoutConfirm) ? 'onclick="if (!confirm(\'هل تريد تسجيل الخروج؟\')) return false; try { sessionStorage.clear(); } catch (e) {}"' : '' ?>>
+                    <a href="<?= htmlspecialchars($appLogoutUrl ?? '../logout.php') ?>" class="edsm-danger" <?= $appLogoutAttr ?>>
                         <i class="fas fa-sign-out-alt"></i> تسجيل الخروج
                     </a>
                 </div>
@@ -170,6 +187,63 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
         <?php endif; ?>
     </div>
 </nav>
+
+<?php if ($appTabs): ?>
+<!-- القائمة السفلية: تظهر على الموبايل والتابلت فقط (assets/css/edsm-mobile.css) -->
+<nav class="edsm-tabbar" aria-label="القائمة السفلية">
+    <?php $appTabIndex = 0; foreach ($appTabs as $key => $item): ?>
+        <?php if ($appMainAction && $appTabIndex === 2): ?>
+            <a href="<?= htmlspecialchars($appMainAction['url']) ?>" class="edsm-tab edsm-tab-main">
+                <span class="edsm-tab-icon"><i class="<?= $appMainAction['icon'] ?>"></i></span>
+                <span class="edsm-tab-label"><?= htmlspecialchars($appMainAction['title']) ?></span>
+            </a>
+        <?php endif; ?>
+        <a href="<?= htmlspecialchars($item['url']) ?>" class="edsm-tab <?= $appCurrent === $key ? 'is-active' : '' ?>"
+           <?= $appCurrent === $key ? 'aria-current="page"' : '' ?>>
+            <span class="edsm-tab-icon">
+                <i class="<?= $item['icon'] ?>"></i>
+                <?php if (!empty($item['badge']) && ($item['notify'] ?? true)): ?><span class="edsm-tab-badge"><?= min(99, (int)$item['badge']) ?></span><?php endif; ?>
+            </span>
+            <span class="edsm-tab-label"><?= htmlspecialchars($appTabLabels[$key] ?? $item['label']) ?></span>
+        </a>
+    <?php $appTabIndex++; endforeach; ?>
+    <button type="button" id="edsmMore" class="edsm-tab <?= isset($appMoreItems[$appCurrent]) ? 'is-active' : '' ?>" aria-haspopup="dialog" aria-expanded="false" aria-controls="edsmSheet">
+        <span class="edsm-tab-icon">
+            <i class="fas fa-th-large"></i>
+            <?php if ($appMoreCount > 0): ?><span class="edsm-tab-badge"><?= min(99, $appMoreCount) ?></span><?php endif; ?>
+        </span>
+        <span class="edsm-tab-label">المزيد</span>
+    </button>
+</nav>
+
+<dialog class="edsm-sheet" id="edsmSheet" aria-label="المزيد من الصفحات">
+    <div class="edsm-sheet-in">
+        <div class="edsm-sheet-grip" aria-hidden="true"></div>
+        <div class="edsm-sheet-head">
+            <span class="edsm-avatar-soft"><i class="<?= $appUser['icon'] ?? 'fas fa-user' ?>"></i></span>
+            <div>
+                <strong><?= htmlspecialchars($appUserName) ?></strong>
+                <small><?= htmlspecialchars($appUser['role'] ?? '') ?></small>
+            </div>
+            <button type="button" class="edsm-sheet-close" data-sheet-close aria-label="إغلاق"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="edsm-sheet-grid">
+            <?php foreach ($appMoreItems as $key => $item): ?>
+                <a href="<?= htmlspecialchars($item['url']) ?>" class="edsm-sheet-item <?= $appCurrent === $key ? 'is-active' : '' ?>"
+                   <?= $appCurrent === $key ? 'aria-current="page"' : '' ?>>
+                    <i class="<?= $item['icon'] ?>"></i>
+                    <span><?= htmlspecialchars($item['label']) ?></span>
+                    <?php if (!empty($item['badge']) && ($item['notify'] ?? true)): ?><span class="edsm-tab-badge"><?= min(99, (int)$item['badge']) ?></span><?php endif; ?>
+                </a>
+            <?php endforeach; ?>
+            <?php if (!empty($appSettingsUrl)): ?>
+                <a href="<?= htmlspecialchars($appSettingsUrl) ?>" class="edsm-sheet-item"><i class="fas fa-cog"></i><span>الإعدادات</span></a>
+            <?php endif; ?>
+        </div>
+        <a href="<?= htmlspecialchars($appLogoutUrl ?? '../logout.php') ?>" class="edsm-sheet-logout" <?= $appLogoutAttr ?>><i class="fas fa-sign-out-alt"></i> تسجيل الخروج</a>
+    </div>
+</dialog>
+<?php endif; ?>
 
 <div class="edsm-page-head">
     <div class="edsm-page-icon"><i class="<?= $pageIcon ?? 'fas fa-tooth' ?>"></i></div>

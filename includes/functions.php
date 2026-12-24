@@ -1,8 +1,20 @@
 <?php
+// المستخدم المسجل ما زال مفعّلاً؟ المعطَّل أو المحذوف تنتهي جلسته، وتغيير الدور يسري فورًا
+function sessionUserActive() {
+    if (!isset($_SESSION['user_id'])) return false;
+    $user = getDB()->selectOne("SELECT role FROM users WHERE id = ? AND is_active = 1", [$_SESSION['user_id']]);
+    if (!$user) {
+        $_SESSION = [];
+        return false;
+    }
+    $_SESSION['user_role'] = $user['role'];
+    return true;
+}
+
 // دالة للتحقق من تسجيل الدخول
 // $requiredRole: دور واحد ('nurse') أو عدة أدوار (['nurse', 'doctor'])
 function checkLogin($requiredRole = null) {
-    if (!isset($_SESSION['user_id'])) {
+    if (!sessionUserActive()) {
         header('Location: ../index.php');
         exit;
     }
@@ -492,13 +504,10 @@ function checkAppointmentConflict($date, $time, $duration = 30, $excludeId = nul
     $query = "SELECT COUNT(*) as count FROM appointments 
               WHERE appointment_date = ? 
               AND status IN ('scheduled', 'confirmed')
-              AND (
-                  (appointment_time <= ? AND DATE_ADD(STR_TO_DATE(appointment_time, '%H:%i:%s'), INTERVAL estimated_duration MINUTE) > ?)
-                  OR 
-                  (appointment_time < ? AND appointment_time >= ?)
-              )";
+              AND appointment_time < ?
+              AND ADDTIME(appointment_time, SEC_TO_TIME(COALESCE(estimated_duration, 30) * 60)) > ?";
     
-    $params = [$date, $time, $time, $endTime, $time];
+    $params = [$date, $endTime, $time];
     
     if ($excludeId) {
         $query .= " AND id != ?";
@@ -715,6 +724,15 @@ function parseMoney($value) {
         ',' => '', '٬' => '', '،' => '', ' ' => '', '٫' => '.',
         '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
     ]);
+}
+
+// حذف مبالغ العلاجات من ردود api لغير الطبيب والمدير
+function hideTreatmentMoney(array $treatments) {
+    if (in_array($_SESSION['user_role'] ?? '', ['doctor', 'admin'], true)) {
+        return $treatments;
+    }
+    $money = array_flip(['cost', 'total_paid', 'payment_status', 'agreed_cost_note']);
+    return array_map(fn($t) => array_diff_key($t, $money), $treatments);
 }
 
 // دالة لتنسيق العملة السورية

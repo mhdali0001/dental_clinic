@@ -49,7 +49,7 @@ if ($_POST && $action === 'add') {
 // استدعاء مريض
 if ($action === 'call' && isset($_GET['id'])) {
     try {
-        $stmt = $pdo->prepare("UPDATE waiting_list SET status = 'called', called_time = NOW() WHERE id = ?");
+        $stmt = $pdo->prepare("UPDATE waiting_list SET status = 'called' WHERE id = ?");
         $result = $stmt->execute([$_GET['id']]);
         if ($result) {
             $success_message = "تم استدعاء المريض بنجاح";
@@ -137,7 +137,7 @@ try {
 }
 
 // مريض محدد مسبقاً
-$preselected_patient = $_GET['patient_id'] ?? null;
+$preselected_patient = (int)($_GET['patient_id'] ?? 0) ?: null;
 
 // حساب الإحصائيات
 $emergency_count = count($emergency_patients);
@@ -215,7 +215,7 @@ function renderPatientCard($patient, $position, $priority) {
             $html .= ' حساسية: ' . htmlspecialchars($patient['allergies']);
         }
         if ($patient['medical_history']) {
-            $html .= ($patient['allergies'] ? ' | ' : '') . htmlspecialchars(substr($patient['medical_history'], 0, 30)) . (strlen($patient['medical_history']) > 30 ? '...' : '');
+            $html .= ($patient['allergies'] ? ' | ' : '') . htmlspecialchars(mb_substr($patient['medical_history'], 0, 30)) . (mb_strlen($patient['medical_history']) > 30 ? '...' : '');
         }
         
         $html .= '
@@ -654,4 +654,4 @@ function getWaitingTime($arrival_time) {
         }
     </script>
 </body>
-</html>
+</html>

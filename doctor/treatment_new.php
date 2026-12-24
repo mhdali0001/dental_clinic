@@ -309,6 +309,12 @@ if (isset($_GET['completed']) && !$post_action) {
 // ---------- حفظ علاج جديد ----------
 $form_post = false; // إعادة تعبئة النموذج بالقيم المرسلة عند الخطأ
 if ($post_action === 'save_treatment') {
+    // إعادة إرسال النموذج نفسه (الرجوع أو التحديث) لا تسجل العلاج ودفعته مرتين
+    $submission = empty($_POST['form_token']) ? '' : md5(serialize($_POST));
+    if ($submission && isset($_SESSION['saved_treatments'][$submission])) {
+        header('Location: treatments.php?new_treatment=1');
+        exit;
+    }
     $patient_id = (int)($_POST['patient_id'] ?? 0);
     $treatment_type = trim((string)($_POST['treatment_type'] ?? ''));
     $treatment_date = (string)($_POST['treatment_date'] ?? '');
@@ -406,6 +412,9 @@ if ($post_action === 'save_treatment') {
                 logTreatmentActivity($pdo, $doctor_id, 'complete_treatment', $treatment_id, 'تم حفظ العلاج وإكماله للمريض');
             }
             $pdo->commit();
+            if ($submission) {
+                $_SESSION['saved_treatments'][$submission] = true;
+            }
             if ($complete_now) {
                 $_SESSION['patient_profile_success'] = 'تم حفظ العلاج وإكماله' . ($payment_message ?: ' بنجاح');
                 header('Location: patient_profile.php?id=' . $patient_id . '#treatments');
@@ -656,6 +665,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                 <input type="hidden" name="force_complete" id="forceComplete" value="">
             <?php else: ?>
                 <input type="hidden" name="complete_now" id="completeNow" value="">
+                <input type="hidden" name="form_token" value="<?= bin2hex(random_bytes(16)) ?>">
             <?php endif; ?>
             <input type="hidden" name="selected_teeth" id="selectedTeeth" value="[]">
             <input type="hidden" name="treatment_stages" id="stagesJson" value="[]">

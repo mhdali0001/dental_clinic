@@ -16,6 +16,10 @@ $error_message = '';
 // معالجة العمليات
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
+    // تسجيل الدخول يحذف الفراغات من اسم المستخدم، فيُحفظ بدونها
+    if (isset($_POST['username'])) {
+        $_POST['username'] = trim($_POST['username']);
+    }
 
     try {
         switch ($action) {
@@ -85,7 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // حذف الطبيب (تعطيل فقط)
                 $stmt = $pdo->prepare("
                     UPDATE users
-                    SET is_active = 0, deleted_at = NOW()
+                    SET is_active = 0
                     WHERE id = ? AND role = 'doctor'
                 ");
                 $stmt->execute([$_POST['doctor_id']]);
@@ -94,7 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
         }
     } catch (PDOException $e) {
-        $error_message = "خطأ في العملية: " . $e->getMessage();
+        $error_message = $e->getCode() === '23000' ? "اسم المستخدم مستخدم مسبقاً، اختر اسماً آخر" : "خطأ في العملية: " . $e->getMessage();
     }
 }
 

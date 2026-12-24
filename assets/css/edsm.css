@@ -327,6 +327,9 @@ input:focus, select:focus, textarea:focus { outline: none; }
 }
 @media (min-width: 1024px) { .edsm-nav-quick { display: none; } }
 
+/* القائمة السفلية ولوحة «المزيد»: للموبايل والتابلت فقط، وتصميمهما في edsm-mobile.css */
+.edsm-tabbar, .edsm-sheet { display: none; }
+
 /* ---------- page heading ---------- */
 .edsm-page-head {
     max-width: 80rem;

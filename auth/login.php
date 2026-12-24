@@ -3,8 +3,8 @@ session_start();
 require_once '../config/database.php';
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $username = trim($_POST['username']);
-    $password = $_POST['password'];
+    $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
     // تم إزالة استقبال الـ role من POST لأننا سنجلبه من قاعدة البيانات
 
     // التحقق من صحة البيانات
@@ -26,6 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($user && password_verify($password, $user['password'])) {
         // تسجيل الدخول الناجح
+        session_regenerate_id(true); // منع تثبيت الجلسة
         $_SESSION['user_id'] = $user['id'];
         $_SESSION['username'] = $user['username'];
         $_SESSION['full_name'] = $user['full_name'];
@@ -62,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         // تسجيل محاولة دخول فاشلة (اختياري)
         if ($user) {
             // المستخدم موجود لكن كلمة المرور خاطئة
-            logActivity(0, 'failed_login', 'users', 0, 
+            logActivity($user['id'], 'failed_login', 'users', $user['id'], 
                        'محاولة دخول فاشلة للمستخدم: ' . $username);
         }
         

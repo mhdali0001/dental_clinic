@@ -4,7 +4,7 @@ require_once '../../config/database.php';
 require_once '../../includes/functions.php';
 
 // Check if user is logged in as doctor
-if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'doctor') {
+if (!sessionUserActive() || ($_SESSION['user_role'] ?? '') !== 'doctor') {
     http_response_code(401);
     echo json_encode(['error' => 'Unauthorized']);
     exit;

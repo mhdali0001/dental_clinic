@@ -28,6 +28,10 @@ try {
         default:
             throw new Exception('Method not allowed');
     }
+} catch (PDOException $e) {
+    // لا يظهر نص خطأ قاعدة البيانات للمستخدم
+    error_log('API: ' . $e->getMessage());
+    echo json_encode(['success' => false, 'message' => 'خطأ في قاعدة البيانات']);
 } catch (Exception $e) {
     echo json_encode([
         'success' => false,

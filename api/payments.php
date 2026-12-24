@@ -28,6 +28,10 @@ try {
         default:
             throw new Exception('Method not allowed');
     }
+} catch (PDOException $e) {
+    // لا يظهر نص خطأ قاعدة البيانات للمستخدم
+    error_log('API: ' . $e->getMessage());
+    echo json_encode(['success' => false, 'message' => 'خطأ في قاعدة البيانات']);
 } catch (Exception $e) {
     echo json_encode([
         'success' => false,
@@ -156,14 +160,15 @@ function handleGetRequest() {
 }
 
 function handlePostRequest() {
+    $_POST += array_fill_keys(['patient_id', 'amount', 'payment_method'], '');
     // Add new payment
     $data = [
         'patient_id' => (int)$_POST['patient_id'],
         'treatment_id' => (int)($_POST['treatment_id'] ?? 0),
-        'amount' => (float)$_POST['amount'],
-        'payment_method' => sanitizeInput($_POST['payment_method']),
-        'receipt_number' => sanitizeInput($_POST['receipt_number'] ?? ''),
-        'notes' => sanitizeInput($_POST['notes'] ?? '')
+        'amount' => (float)parseMoney($_POST['amount']),
+        'payment_method' => trim($_POST['payment_method']),
+        'receipt_number' => trim($_POST['receipt_number'] ?? ''),
+        'notes' => trim($_POST['notes'] ?? '')
     ];
     
     // Validation
@@ -229,6 +234,7 @@ function handlePostRequest() {
 function handlePutRequest() {
     // Update payment
     parse_str(file_get_contents("php://input"), $putData);
+    $putData += array_fill_keys(['patient_id', 'amount', 'payment_method'], '');
     
     if (!isset($putData['id'])) {
         throw new Exception('معرف الدفعة مطلوب');
@@ -250,10 +256,10 @@ function handlePutRequest() {
     }
     
     $data = [
-        'amount' => (float)$putData['amount'],
-        'payment_method' => sanitizeInput($putData['payment_method']),
-        'receipt_number' => sanitizeInput($putData['receipt_number'] ?? ''),
-        'notes' => sanitizeInput($putData['notes'] ?? '')
+        'amount' => (float)parseMoney($putData['amount']),
+        'payment_method' => trim($putData['payment_method']),
+        'receipt_number' => trim($putData['receipt_number'] ?? ''),
+        'notes' => trim($putData['notes'] ?? '')
     ];
     
     // Validation

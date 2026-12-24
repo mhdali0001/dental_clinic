@@ -2,3 +2,10 @@
 <Files ".env">
     Require all denied
 </Files>
+
+
+# منع تنزيل ملفات الإعدادات والقواعد ومجلدات العمل
+<FilesMatch "(?i)(^\.env|\.sql$)">
+    Require all denied
+</FilesMatch>
+RedirectMatch 404 "(?i)/(\.git|\.claude|tests)(/|$)"

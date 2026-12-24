@@ -1,0 +1,11 @@
+{
+  "name": "edsm-tests",
+  "private": true,
+  "description": "اختبارات أقسام موقع EDSM",
+  "scripts": {
+    "test": "node --test --test-concurrency=2 \"*.test.js\""
+  },
+  "dependencies": {
+    "playwright-core": "^1.0.0"
+  }
+}

@@ -6,7 +6,7 @@ require_once '../../includes/functions.php';
 header('Content-Type: application/json');
 
 // التحقق من تسجيل الدخول ونوع المستخدم
-if (!isset($_SESSION['user_id']) || $_SESSION['user_type'] !== 'doctor') {
+if (!sessionUserActive() || ($_SESSION['user_role'] ?? '') !== 'doctor') {
     echo json_encode(['success' => false, 'message' => 'غير مصرح لك بالوصول']);
     exit;
 }

@@ -50,7 +50,7 @@ try {
                COUNT(DISTINCT t.id) as treatments_today,
                (SELECT COALESCE(SUM(p.amount), 0) FROM payments p
                 WHERE DATE(p.payment_date) = CURDATE()
-                  AND p.patient_id IN (SELECT td.patient_id FROM treatments td WHERE td.doctor_id = u.id AND DATE(td.treatment_date) = CURDATE())
+                  AND p.treatment_id IN (SELECT td.id FROM treatments td WHERE td.doctor_id = u.id)
                ) as revenue_today
         FROM users u
         LEFT JOIN appointments a ON u.id = a.created_by AND DATE(a.appointment_date) = CURDATE()

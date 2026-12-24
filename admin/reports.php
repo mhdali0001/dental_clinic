@@ -148,7 +148,7 @@ try {
         case 'financial':
             // تقرير مالي مفصل
             $financial_where = str_replace('DATE(t.treatment_date)', 'DATE(p.payment_date)', $where_clause);
-            $financial_where = str_replace('t.doctor_id', 'p.created_by', $financial_where);
+            $financial_where = str_replace('t.doctor_id = ?', 'p.treatment_id IN (SELECT id FROM treatments WHERE doctor_id = ?)', $financial_where);
 
             $report_data['payments'] = $pdo->prepare("
                 SELECT

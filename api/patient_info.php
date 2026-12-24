@@ -10,7 +10,7 @@ require_once '../config/database.php';
 require_once '../includes/functions.php';
 
 // التحقق من تسجيل الدخول
-if (!isset($_SESSION['user_id'])) {
+if (!sessionUserActive()) {
     http_response_code(401);
     echo json_encode(['success' => false, 'message' => 'غير مسموح']);
     exit;
@@ -100,7 +100,7 @@ try {
                 ORDER BY t.treatment_date DESC
             ");
             $stmt->execute([$patient_id]);
-            $treatments = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $treatments = hideTreatmentMoney($stmt->fetchAll(PDO::FETCH_ASSOC));
             
             echo json_encode([
                 'success' => true,
@@ -189,7 +189,7 @@ try {
             }
             
             $stmt = $pdo->prepare("
-                INSERT INTO patient_notes (patient_id, note_text, note_type, doctor_id, created_at)
+                INSERT INTO patient_notes (patient_id, note_content, note_type, created_by, created_at)
                 VALUES (?, ?, ?, ?, NOW())
             ");
             
@@ -330,8 +330,8 @@ try {
             $stmt = $pdo->prepare("
                 SELECT 
                     COUNT(t.id) as total_treatments,
-                    COUNT(CASE WHEN t.treatment_status = 'completed' THEN 1 END) as completed_treatments,
-                    COUNT(CASE WHEN t.treatment_status = 'in_progress' THEN 1 END) as ongoing_treatments,
+                    COUNT(CASE WHEN t.status = 'completed' THEN 1 END) as completed_treatments,
+                    COUNT(CASE WHEN t.status = 'in_progress' THEN 1 END) as ongoing_treatments,
                     COALESCE(SUM(t.cost), 0) as total_cost,
                     COALESCE(AVG(t.cost), 0) as avg_treatment_cost,
                     MAX(t.treatment_date) as last_treatment_date,
@@ -357,7 +357,9 @@ try {
             $stmt->execute([$patient_id]);
             $payment_stats = $stmt->fetch(PDO::FETCH_ASSOC);
             
-            // إحصائيات الأسنان
+            // إحصائيات الأسنان (جدول tooth_status غير موجود في كل القواعد)
+            $dental_stats = [];
+            if ($pdo->query("SHOW TABLES LIKE 'tooth_status'")->fetch()) {
             $stmt = $pdo->prepare("
                 SELECT 
                     COUNT(ts.tooth_number) as recorded_teeth,
@@ -371,6 +373,7 @@ try {
             ");
             $stmt->execute([$patient_id]);
             $dental_stats = $stmt->fetch(PDO::FETCH_ASSOC);
+            }
             
             // حساب الرصيد
             $remaining_balance = $treatment_stats['total_cost'] - $payment_stats['total_paid'];
@@ -400,18 +403,18 @@ try {
             throw new Exception('العملية غير مدعومة');
     }
     
-} catch (Exception $e) {
-    http_response_code(400);
-    echo json_encode([
-        'success' => false,
-        'message' => $e->getMessage()
-    ]);
 } catch (PDOException $e) {
     error_log("Database error in patient API: " . $e->getMessage());
     http_response_code(500);
     echo json_encode([
         'success' => false,
         'message' => 'خطأ في قاعدة البيانات'
+    ]);
+} catch (Exception $e) {
+    http_response_code(400);
+    echo json_encode([
+        'success' => false,
+        'message' => $e->getMessage()
     ]);
 }
 ?>

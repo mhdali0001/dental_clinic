@@ -18,6 +18,17 @@ $success_message = '';
 $error_message = '';
 $doctor_id = $_SESSION['user_id'];
 
+// الإضافة والإكمال في صفحة العلاج الجديد (الروابط القديمة تُحوَّل إليها)
+if ($action === 'add') {
+    $pid = (int)($_GET['patient_id'] ?? 0);
+    header('Location: treatment_new.php' . ($pid ? '?patient_id=' . $pid : ''));
+    exit;
+}
+if ($action === 'complete') {
+    header('Location: treatment_new.php?complete_id=' . (int)($_GET['id'] ?? 0));
+    exit;
+}
+
 // رسائل العودة من صفحة العلاج الجديد / تعديل العلاج
 if (!$_POST && isset($_GET['new_treatment'])) {
     // عند تسجيل دفعة مع العلاج تحمل الرسالة المبلغ والمتبقي (treatment_new.php)
@@ -61,158 +72,9 @@ try {
     ];
 }
 
-// معالجة تحديث مراحل العلاج
-if ($_POST && isset($_POST['action']) && $_POST['action'] === 'update_stages') {
-    try {
-        $treatment_id = $_POST['treatment_id'];
-        $treatment_stages_data = $_POST['treatment_stages'];
-
-        $stmt = $pdo->prepare("
-            UPDATE treatments
-            SET treatment_stages = ?, updated_at = NOW()
-            WHERE id = ?
-        ");
-        $result = $stmt->execute([$treatment_stages_data, $treatment_id]);
-
-        if ($result) {
-            echo json_encode(['status' => 'success', 'message' => 'تم تحديث مراحل العلاج بنجاح']);
-        } else {
-            echo json_encode(['status' => 'error', 'message' => 'فشل في تحديث مراحل العلاج']);
-        }
-        exit;
-    } catch (PDOException $e) {
-        echo json_encode(['status' => 'error', 'message' => 'خطأ في قاعدة البيانات: ' . $e->getMessage()]);
-        exit;
-    }
-}
-
-// معالجة إكمال العلاج
-if ($_POST && isset($_POST['action']) && $_POST['action'] === 'complete_treatment') {
-    try {
-        $treatment_id = $_POST['treatment_id'];
-        $completion_notes = $_POST['completion_notes'] ?? '';
-
-        // Check which columns exist
-        $columns_exist = [];
-        $test_columns = ['status', 'completed_at', 'completion_notes'];
-
-        foreach ($test_columns as $col) {
-            try {
-                $pdo->query("SELECT $col FROM treatments LIMIT 1");
-                $columns_exist[$col] = true;
-            } catch (PDOException $e) {
-                $columns_exist[$col] = false;
-            }
-        }
-
-        // Build UPDATE query based on available columns
-        $update_parts = [];
-        $params = [];
-
-        if ($columns_exist['status']) {
-            $update_parts[] = "status = 'completed'";
-        }
-        if ($columns_exist['completed_at']) {
-            $update_parts[] = "completed_at = NOW()";
-        }
-        if ($columns_exist['completion_notes']) {
-            $update_parts[] = "completion_notes = ?";
-            $params[] = $completion_notes;
-        }
-
-        if (empty($update_parts)) {
-            // If no completion columns exist, just update a timestamp or notes field that exists
-            $update_parts[] = "updated_at = NOW()";
-        }
-
-        // العلاجات مشتركة بين الأطباء (يُسجَّل المنفِّذ في activity_log)
-        $params[] = $treatment_id;
-
-        $sql = "UPDATE treatments SET " . implode(', ', $update_parts) . " WHERE id = ?";
-        $stmt = $pdo->prepare($sql);
-
-        $result = $stmt->execute($params);
-
-        if ($result) {
-            $success_message = "تم إكمال العلاج بنجاح";
-
-            // تسجيل النشاط
-            try {
-                $stmt = $pdo->prepare("
-                    INSERT INTO activity_log (user_id, action, table_name, record_id, description)
-                    VALUES (?, 'complete_treatment', 'treatments', ?, ?)
-                ");
-                $stmt->execute([$doctor_id, $treatment_id, "تم إكمال العلاج للمريض"]);
-            } catch (PDOException $e) {
-                // تجاهل خطأ activity_log إذا لم يكن موجود
-            }
-
-            $action = ''; // إخفاء النموذج
-        }
-    } catch (PDOException $e) {
-        $error_message = "خطأ في إكمال العلاج: " . $e->getMessage();
-    }
-}
-
 // خانة التكلفة تعرض فواصل الآلاف وترسلها مع القيمة
 if (is_string($_POST['cost'] ?? null)) {
     $_POST['cost'] = parseMoney($_POST['cost']);
-}
-
-// إضافة علاج جديد
-if ($_POST && $action === 'add') {
-    try {
-        $stmt = $pdo->prepare("
-            INSERT INTO treatments (patient_id, appointment_id, treatment_date, treatment_type, 
-                                  symptoms, diagnosis, treatment_details, medications, cost, 
-                                  next_appointment_date, notes, doctor_id) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ");
-        
-        // Handle appointment_id properly - convert empty string to null
-        $appointment_id = !empty($_POST['appointment_id']) ? $_POST['appointment_id'] : null;
-        
-        $result = $stmt->execute([
-            $_POST['patient_id'],
-            $appointment_id,
-            $_POST['treatment_date'],
-            $_POST['treatment_type'],
-            $_POST['symptoms'] ?? '',
-            $_POST['diagnosis'],
-            $_POST['treatment_details'],
-            $_POST['medications'] ?? '',
-            $_POST['cost'] ?? null,
-            $_POST['next_appointment_date'] ?? null,
-            $_POST['notes'] ?? '',
-            $doctor_id
-        ]);
-        
-        if ($result) {
-            $treatment_id = $pdo->lastInsertId();
-
-            // قد يكون للمريض رصيد زائد يُخصم من المستحق على العلاج الجديد
-            updatePatientPaymentStatuses($_POST['patient_id']);
-            
-            // تحديث حالة الموعد إذا كان مرتبطاً بموعد
-            if (!empty($_POST['appointment_id'])) {
-                $stmt = $pdo->prepare("UPDATE appointments SET status = 'completed', doctor_entry_time = NOW() WHERE id = ?");
-                $stmt->execute([$_POST['appointment_id']]);
-            }
-            
-            // تحديث تاريخ آخر زيارة للمريض
-            $stmt = $pdo->prepare("UPDATE patients SET last_visit_date = ? WHERE id = ?");
-            $stmt->execute([$_POST['treatment_date'], $_POST['patient_id']]);
-            
-            // إزالة المريض من قائمة الانتظار إذا كان موجوداً
-            $stmt = $pdo->prepare("DELETE FROM waiting_list WHERE patient_id = ? AND status = 'waiting'");
-            $stmt->execute([$_POST['patient_id']]);
-            
-            $success_message = "تم إضافة العلاج بنجاح";
-            $action = ''; // إخفاء النموذج
-        }
-    } catch (PDOException $e) {
-        $error_message = "خطأ في إضافة العلاج: " . $e->getMessage();
-    }
 }
 
 // جلب بيانات العلاج للتعديل
@@ -242,7 +104,7 @@ if ($action === 'edit') {
     $edit_doctors += [(int)$treatment_to_edit['doctor_id'] => $treatment_to_edit['doctor_name']];
 
     $saved_teeth = json_decode((string)$treatment_to_edit['teeth_numbers'], true);
-    $saved_teeth = is_array($saved_teeth) ? array_map('strval', $saved_teeth) : [];
+    $saved_teeth = is_array($saved_teeth) ? array_map('strval', array_filter($saved_teeth, 'is_scalar')) : [];
     $treatment_to_edit['teeth'] = implode('، ', $saved_teeth);
 
     // موعد المتابعة هو موعد المتابعة المعلّقة نفسها (قد تكون أُجّلت من صفحة المتابعات)
@@ -508,120 +370,9 @@ try {
     $this_week_count = $unpaid_count = $followup_count = $completed_count = 0;
 }
 
-// جلب قائمة المرضى والمواعيد للنموذج
-if ($action === 'add') {
-    try {
-        // المرضى النشطين
-        $patients_stmt = $pdo->query("SELECT id, name, phone FROM patients WHERE status = 'active' ORDER BY name");
-        $patients_list = $patients_stmt->fetchAll(PDO::FETCH_ASSOC);
-        
-        // المواعيد اليوم
-        $appointments_stmt = $pdo->prepare("
-            SELECT a.id, a.appointment_time, p.name as patient_name, p.id as patient_id
-            FROM appointments a 
-            JOIN patients p ON a.patient_id = p.id 
-            WHERE DATE(a.appointment_date) = CURDATE() 
-            AND a.status IN ('scheduled', 'confirmed')
-            AND NOT EXISTS (SELECT 1 FROM treatments t WHERE t.appointment_id = a.id)
-            ORDER BY a.appointment_time
-        ");
-        $appointments_stmt->execute();
-        $appointments_list = $appointments_stmt->fetchAll(PDO::FETCH_ASSOC);
-        
-    } catch (PDOException $e) {
-        $patients_list = [];
-        $appointments_list = [];
-    }
-}
-
-// جلب بيانات العلاج للإكمال
-$treatment_to_complete = null;
-if ($action === 'complete' && isset($_GET['id'])) {
-    try {
-        $stmt = $pdo->prepare("
-            SELECT t.*, p.name as patient_name, p.phone, p.age, p.gender,
-                   CASE
-                       WHEN (t.status = 'completed' OR t.completed_at IS NOT NULL)
-                            AND (t.treatment_stages IS NULL OR t.treatment_stages = '' OR t.treatment_stages = '[]' OR
-                                 JSON_EXTRACT(t.treatment_stages, '$[*].completed') IS NULL OR
-                                 JSON_CONTAINS(JSON_EXTRACT(t.treatment_stages, '$[*].completed'), 'false') = 0)
-                       THEN 'completed'
-                       ELSE 'in_progress'
-                   END as treatment_status
-            FROM treatments t
-            JOIN patients p ON t.patient_id = p.id
-            WHERE t.id = ?
-        ");
-        $stmt->execute([$_GET['id']]);
-        $treatment_to_complete = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$treatment_to_complete) {
-            $error_message = "العلاج غير موجود";
-            $action = '';
-        } else {
-            // Check if treatment is already completed using database status
-            $is_completed = ($treatment_to_complete['treatment_status'] === 'completed');
-
-            if ($is_completed) {
-                $error_message = "تم إكمال هذا العلاج مسبقاً";
-                $action = '';
-                $treatment_to_complete = null;
-            } else {
-                // If treatment stages are empty or not set, try to load default stages for this treatment type
-                if (empty($treatment_to_complete['treatment_stages']) || $treatment_to_complete['treatment_stages'] === '[]') {
-                    try {
-                        $stages_stmt = $pdo->prepare("
-                            SELECT stage_order, title_ar, description_ar, duration_ar
-                            FROM treatment_stages
-                            WHERE treatment_type_code = ? AND is_active = TRUE
-                            ORDER BY stage_order
-                        ");
-                        $stages_stmt->execute([$treatment_to_complete['treatment_type']]);
-                        $default_stages = $stages_stmt->fetchAll(PDO::FETCH_ASSOC);
-
-                        if (!empty($default_stages)) {
-                            // Convert to the format expected by the treatment stages system
-                            $formatted_stages = [];
-                            foreach ($default_stages as $stage) {
-                                $formatted_stages[] = [
-                                    'title' => $stage['title_ar'],
-                                    'description' => $stage['description_ar'],
-                                    'duration' => $stage['duration_ar'],
-                                    'completed' => false,
-                                    'completedDate' => null,
-                                    'notes' => ''
-                                ];
-                            }
-
-                            // Update the treatment with default stages
-                            $update_stages_stmt = $pdo->prepare("
-                                UPDATE treatments
-                                SET treatment_stages = ?
-                                WHERE id = ?
-                            ");
-                            $stages_json = json_encode($formatted_stages, JSON_UNESCAPED_UNICODE);
-                            $update_stages_stmt->execute([$stages_json, $treatment_to_complete['id']]);
-
-                            // Update the local treatment data
-                            $treatment_to_complete['treatment_stages'] = $stages_json;
-                        }
-                    } catch (PDOException $e) {
-                        // If stages loading fails, continue without stages
-                        error_log("Failed to load treatment stages: " . $e->getMessage());
-                    }
-                }
-            }
-        }
-    } catch (PDOException $e) {
-        $error_message = "خطأ في جلب بيانات العلاج: " . $e->getMessage();
-        $treatment_to_complete = null;
-        $action = '';
-    }
-}
-
-// معالجة المعاملات المحددة مسبقاً
-$preselected_appointment = $_GET['appointment_id'] ?? null;
-$preselected_patient = $_GET['patient_id'] ?? null;
+// قيم تُمرَّر إلى رابط العلاج الجديد
+$preselected_appointment = (int)($_GET['appointment_id'] ?? 0) ?: null;
+$preselected_patient = (int)($_GET['patient_id'] ?? 0) ?: null;
 
 // Header configuration
 $pageTitle = 'إدارة العلاجات';
@@ -648,12 +399,81 @@ $currentPage = 'treatments';
         .status-unpaid { border-right-color: #ef4444 !important; }
         .status-partial { border-right-color: #f59e0b !important; }
         .medical-alert { background: linear-gradient(45deg, #fee2e2, #fef2f2); }
+
+        /* ---------- الموبايل ---------- */
+        @media screen and (max-width: 767px) {
+            body .tl-wrap { padding: 14px 12px 20px; }
+
+            /* الإحصاءات: اثنتان في السطر */
+            body .tl-wrap .tl-stats.tl-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+            body .tl-wrap .tl-stats > div { padding: 12px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; }
+            body .tl-stats p.text-3xl { font-size: 1.5rem; line-height: 1.35; }
+            body .tl-stats .rounded-full { display: none; }
+            body .tl-stats .mt-4 { margin-top: 6px; }
+            body .tl-stats a { display: inline-block; padding: 4px 0; font-size: 12.5px; }
+
+            /* البحث والتصفية */
+            body .tl-wrap .tl-toolbar { padding: 12px; margin-bottom: 14px; }
+            body .tl-toolbar form { min-width: 0 !important; }
+            body .tl-toolbar input[name="search"] { height: 46px; font-size: 16px; }
+            body .tl-wrap .tl-filters.tl-filters { flex-wrap: nowrap; overflow-x: auto; gap: 8px; scrollbar-width: none; margin-inline: -12px; padding-inline: 12px; }
+            .tl-filters::-webkit-scrollbar { display: none; }
+            body .tl-filters a { flex: 0 0 auto; padding: 9px 16px; white-space: nowrap; }
+            body .tl-wrap .tl-buttons.tl-buttons { flex-wrap: wrap; gap: 8px; }
+            body .tl-buttons > [data-live-region="scope"] { flex: 1 0 100%; }
+            body .tl-buttons > [data-live-region="scope"] a { flex: 1; justify-content: center; min-height: 44px; }
+            body .tl-buttons > a { flex: 1; justify-content: center; min-height: 46px; font-weight: 700; }
+            body .tl-buttons > button { width: 52px; min-height: 46px; }
+
+            /* رأس القائمة */
+            body .tl-listhead { padding: 12px 14px; }
+            body .tl-listhead > div { flex-wrap: wrap; gap: 4px; }
+            body .tl-listhead h3 { font-size: 1.05rem; }
+
+            /* بطاقة العلاج: المعلومات ثم الأزرار تحتها */
+            body .tl-wrap .treatment-card { padding: 14px 12px; }
+            body .treatment-card .tl-row.tl-row { display: flex; flex-direction: column; align-items: stretch; }
+            body .treatment-card .tl-main { min-width: 0; width: 100%; }
+            body .treatment-card .tl-title { min-width: 0; }
+            body .treatment-card h4 { font-size: 1.02rem; line-height: 1.5; overflow-wrap: anywhere; }
+            body .treatment-card .tl-meta { flex-wrap: wrap; row-gap: 2px; font-size: 12.5px; }
+            body .treatment-card .tl-meta span { margin-left: 12px; white-space: nowrap; }
+            body .treatment-card .tl-main .grid { gap: 6px; margin-top: 10px; }
+            body .treatment-card .tl-money.tl-money { gap: 0; padding: 4px 12px; border-radius: 12px; background: #f6f9fd; border: 1px solid #e3ecf6; }
+            body .tl-money > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; padding: 6px 0; }
+            body .tl-money > div + div { border-top: 1px solid #e3ecf6; }
+            body .tl-money strong { margin-left: auto; }
+            body .tl-money span { white-space: nowrap; }
+            body .treatment-card .mt-4 { margin-top: 10px; }
+
+            /* أزرار البطاقة: ثلاثة في السطر، أيقونة فوق الاسم */
+            body .treatment-card .tl-row .tl-actions.tl-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; padding: 0; width: 100%; }
+            body .treatment-card .tl-actions > * { margin: 0 !important; min-width: 0; }
+            body .treatment-card .tl-actions > a,
+            body .treatment-card .tl-actions button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 100%; min-height: 56px; padding: 8px 4px; font-size: 12px; font-weight: 700; line-height: 1.3; text-align: center; border-radius: 12px; }
+            body .treatment-card .tl-actions i { margin: 0; font-size: 16px; }
+            /* زر وحيد في السطر الأخير (الحذف غالباً): بعرض البطاقة */
+            body .treatment-card .tl-actions > :last-child:nth-child(3n+1) { grid-column: 1 / -1; }
+            body .treatment-card .tl-actions > :last-child:nth-child(3n+1) button { flex-direction: row; min-height: 44px; }
+
+            /* نموذج التعديل */
+            body .tl-wrap .tl-form { padding: 14px 12px; }
+            body .tl-form h3 { font-size: 1.15rem; line-height: 1.5; }
+            body .tl-form .p-6 { padding: 12px; }
+            body .tl-form .gap-6 { gap: 14px; }
+            body .tl-form input, body .tl-form select, body .tl-form textarea { font-size: 16px; max-width: 100%; }
+            body .tl-form input[type="date"] { min-height: 48px; min-width: 0; }
+            body .tl-form select { height: 48px; padding-top: 0; padding-bottom: 0; }
+
+            /* الترقيم */
+            body .tl-pages nav { flex-wrap: wrap; justify-content: center; row-gap: 8px; }
+        }
     </style>
 </head>
 <body class="bg-gray-50">
     <?php include 'includes/doctor_header.php'; ?>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div class="tl-wrap max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         
         <!-- Success/Error Messages -->
         <?php if ($success_message): ?>
@@ -673,7 +493,7 @@ $currentPage = 'treatments';
         <!-- أثناء تعديل علاج يظهر نموذج التعديل وحده -->
         <?php if ($action !== 'edit'): ?>
         <!-- Statistics Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8 fade-in">
+        <div class="tl-stats grid grid-cols-1 md:grid-cols-4 gap-6 mb-8 fade-in">
             <div class="bg-white rounded-lg shadow-lg p-6 border-r-4 border-green-500">
                 <div class="flex items-center justify-between">
                     <div>
@@ -748,7 +568,7 @@ $currentPage = 'treatments';
         </div>
 
         <!-- Search and Controls -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-8 fade-in">
+        <div class="tl-toolbar bg-white rounded-lg shadow-lg p-6 mb-8 fade-in">
             <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                 <div class="flex-1 flex flex-col sm:flex-row gap-4">
                     <!-- Search Form -->
@@ -769,7 +589,7 @@ $currentPage = 'treatments';
                     </form>
                     
                     <!-- Filter Buttons -->
-                    <div class="flex flex-wrap gap-2" data-live-region="filters">
+                    <div class="tl-filters flex flex-wrap gap-2" data-live-region="filters">
                         <a href="?" class="<?= !$filter ? 'bg-blue-500 text-white' : 'bg-gray-200 text-gray-700' ?> px-4 py-2 rounded-lg text-sm transition">
                             الكل
                         </a>
@@ -801,7 +621,7 @@ $currentPage = 'treatments';
                 </div>
                 
 <!-- Action Buttons - محدث -->
-<div class="flex gap-4">
+<div class="tl-buttons flex gap-4">
     <?php $scope_query = ($filter ? '&filter=' . urlencode($filter) : '') . ($search ? '&search=' . urlencode($search) : ''); ?>
     <div class="flex rounded-lg border border-gray-300 overflow-hidden text-sm" title="العلاجات مشتركة بين الأطباء" data-live-region="scope">
         <a href="?mine=0<?= $scope_query ?>"
@@ -832,7 +652,7 @@ $currentPage = 'treatments';
 
         <!-- Add/Edit Treatment Form -->
         <?php if ($action === 'edit'): ?>
-            <div class="bg-white rounded-lg shadow-lg p-8 mb-8 fade-in">
+            <div class="tl-form bg-white rounded-lg shadow-lg p-8 mb-8 fade-in">
                 <div class="flex justify-between items-center mb-6">
                     <h3 class="text-2xl font-bold text-gray-800">
                         <i class="fas fa-edit text-blue-600 ml-2"></i>
@@ -845,42 +665,6 @@ $currentPage = 'treatments';
                 
                 <form method="POST" class="space-y-6">
                     <input type="hidden" name="action" value="<?= $action ?>">
-                    
-                    <?php if ($action === 'add'): ?>
-                    <!-- Patient and Appointment Selection -->
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <!-- Appointment Selection -->
-                        <div>
-                            <label class="block text-gray-700 font-semibold mb-2">الموعد (اختياري)</label>
-                            <select name="appointment_id" id="appointmentSelect"
-                                    class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                                    onchange="selectAppointmentPatient()">
-                                <option value="">اختر موعد من اليوم...</option>
-                                <?php foreach ($appointments_list as $appointment): ?>
-                                    <option value="<?= $appointment['id'] ?>" 
-                                            data-patient-id="<?= $appointment['patient_id'] ?>"
-                                            <?= $preselected_appointment == $appointment['id'] ? 'selected' : '' ?>>
-                                        <?= date('H:i', strtotime($appointment['appointment_time'])) ?> - <?= htmlspecialchars($appointment['patient_name']) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                        
-                        <!-- Patient Selection -->
-                        <div>
-                            <label class="block text-gray-700 font-semibold mb-2">المريض *</label>
-                            <select name="patient_id" id="patientSelect" required 
-                                    class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-                                <option value="">اختر مريض...</option>
-                                <?php foreach ($patients_list as $patient): ?>
-                                    <option value="<?= $patient['id'] ?>" <?= $preselected_patient == $patient['id'] ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($patient['name']) ?> - <?= $patient['phone'] ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                    </div>
-                    <?php endif; ?>
                     
                     <!-- Financial and Follow-up Information -->
                     <div class="bg-green-50 border border-green-200 rounded-lg p-6">
@@ -1034,7 +818,7 @@ $currentPage = 'treatments';
                         <button type="submit" 
                                 class="flex-1 bg-blue-500 hover:bg-blue-600 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center">
                             <i class="fas fa-save ml-2"></i>
-                            <?= $action === 'add' ? 'حفظ العلاج' : 'حفظ التعديلات' ?>
+                            حفظ التعديلات
                         </button>
                         <a href="<?= htmlspecialchars($edit_back_url) ?>" 
                            class="flex-1 bg-gray-300 hover:bg-gray-400 text-gray-700 font-semibold py-3 px-4 rounded-lg transition duration-200 text-center">
@@ -1045,153 +829,10 @@ $currentPage = 'treatments';
             </div>
         <?php endif; ?>
 
-        <!-- Complete Treatment Form -->
-        <?php if ($action === 'complete' && $treatment_to_complete): ?>
-            <div class="bg-white rounded-lg shadow-lg p-8 mb-8 fade-in">
-                <div class="flex justify-between items-center mb-6">
-                    <h3 class="text-2xl font-bold text-gray-800">
-                        <i class="fas fa-check-circle text-green-600 ml-2"></i>
-                        إكمال العلاج
-                    </h3>
-                    <a href="?" class="text-gray-400 hover:text-gray-600">
-                        <i class="fas fa-times text-2xl"></i>
-                    </a>
-                </div>
-
-                <!-- Treatment Review -->
-                <div class="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
-                    <h4 class="text-lg font-semibold text-blue-800 mb-4">
-                        <i class="fas fa-info-circle ml-2"></i>
-                        مراجعة بيانات العلاج
-                    </h4>
-
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div>
-                            <h5 class="font-semibold text-gray-800 mb-3">معلومات المريض</h5>
-                            <div class="space-y-2">
-                                <p><span class="font-medium">الاسم:</span> <?= htmlspecialchars($treatment_to_complete['patient_name']) ?></p>
-                                <p><span class="font-medium">الهاتف:</span> <span class="edsm-phone"><?= htmlspecialchars($treatment_to_complete['phone']) ?></span></p>
-                                <p><span class="font-medium">العمر:</span> <?= htmlspecialchars($treatment_to_complete['age']) ?> سنة</p>
-                                <p><span class="font-medium">الجنس:</span> <?= $treatment_to_complete['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></p>
-                            </div>
-                        </div>
-
-                        <div>
-                            <h5 class="font-semibold text-gray-800 mb-3">تفاصيل العلاج</h5>
-                            <div class="space-y-2">
-                                <p><span class="font-medium">نوع العلاج:</span> <?= htmlspecialchars($treatment_types_map[$treatment_to_complete['treatment_type']] ?? $treatment_to_complete['treatment_type']) ?></p>
-                                <p><span class="font-medium">التاريخ:</span> <?= date('d/m/Y', strtotime($treatment_to_complete['treatment_date'])) ?></p>
-                                <?php if ($treatment_to_complete['cost']): ?>
-                                <p><span class="font-medium">التكلفة:</span> <?= number_format($treatment_to_complete['cost'], 2) ?> ل.س</p>
-                                <?php endif; ?>
-                            </div>
-                        </div>
-                    </div>
-
-                    <?php if ($treatment_to_complete['symptoms'] || $treatment_to_complete['diagnosis'] || $treatment_to_complete['treatment_details']): ?>
-                    <div class="mt-6 pt-4 border-t border-blue-200">
-                        <h5 class="font-semibold text-gray-800 mb-3">التفاصيل الطبية</h5>
-                        <div class="space-y-3">
-                            <?php if ($treatment_to_complete['symptoms']): ?>
-                            <div>
-                                <span class="font-medium">الأعراض:</span>
-                                <p class="text-gray-700 mt-1"><?= htmlspecialchars($treatment_to_complete['symptoms']) ?></p>
-                            </div>
-                            <?php endif; ?>
-
-                            <?php if ($treatment_to_complete['diagnosis']): ?>
-                            <div>
-                                <span class="font-medium">التشخيص:</span>
-                                <p class="text-gray-700 mt-1"><?= htmlspecialchars($treatment_to_complete['diagnosis']) ?></p>
-                            </div>
-                            <?php endif; ?>
-
-                            <?php if ($treatment_to_complete['treatment_details']): ?>
-                            <div>
-                                <span class="font-medium">تفاصيل العلاج:</span>
-                                <p class="text-gray-700 mt-1"><?= htmlspecialchars($treatment_to_complete['treatment_details']) ?></p>
-                            </div>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-                    <?php endif; ?>
-                </div>
-
-                <!-- Treatment Stages Section -->
-                <?php if (!empty($treatment_to_complete['treatment_stages']) && $treatment_to_complete['treatment_stages'] !== '[]'): ?>
-                <div class="bg-purple-50 border border-purple-200 rounded-lg p-6 mb-6">
-                    <h4 class="text-lg font-semibold text-purple-800 mb-4">
-                        <i class="fas fa-tasks ml-2"></i>
-                        مراحل العلاج
-                    </h4>
-
-                    <div id="treatmentStagesDisplay">
-                        <!-- سيتم ملء مراحل العلاج هنا بواسطة JavaScript -->
-                    </div>
-
-                    <div class="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                        <div class="flex items-start">
-                            <i class="fas fa-info-circle text-yellow-600 mt-1 ml-2"></i>
-                            <div class="text-sm text-yellow-700">
-                                <strong>ملاحظة:</strong> يجب إكمال جميع مراحل العلاج قبل وضع علامة على العلاج كاملاً.
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <?php endif; ?>
-
-                <!-- Completion Form -->
-                <div class="bg-green-50 border border-green-200 rounded-lg p-6">
-                    <h4 class="text-lg font-semibold text-green-800 mb-4">
-                        <i class="fas fa-flag-checkered ml-2"></i>
-                        الإكمال النهائي
-                    </h4>
-
-                    <form method="POST">
-                        <input type="hidden" name="action" value="complete_treatment">
-                        <input type="hidden" name="treatment_id" value="<?= $treatment_to_complete['id'] ?>">
-
-                        <div class="mb-6">
-                            <label class="block text-gray-700 font-semibold mb-2">ملاحظات الإكمال (اختياري)</label>
-                            <textarea name="completion_notes" rows="4"
-                                      class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                      placeholder="أي ملاحظات إضافية حول إكمال العلاج..."></textarea>
-                        </div>
-
-                        <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
-                            <div class="flex items-start">
-                                <i class="fas fa-exclamation-triangle text-yellow-600 mt-1 ml-2"></i>
-                                <div>
-                                    <h6 class="font-semibold text-yellow-800">تأكيد الإكمال</h6>
-                                    <p class="text-yellow-700 text-sm mt-1">
-                                        بالنقر على "إكمال العلاج"، ستؤكد أن العلاج قد تم بنجاح ولا يحتاج لمتابعة إضافية.
-                                        هذا الإجراء لا يمكن التراجع عنه.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Submit Buttons -->
-                        <div class="flex space-x-4 space-x-reverse pt-4">
-                            <button type="submit"
-                                    class="flex-1 bg-green-500 hover:bg-green-600 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center">
-                                <i class="fas fa-check-circle ml-2"></i>
-                                إكمال العلاج
-                            </button>
-                            <a href="?"
-                               class="flex-1 bg-gray-300 hover:bg-gray-400 text-gray-700 font-semibold py-3 px-4 rounded-lg transition duration-200 text-center">
-                                إلغاء
-                            </a>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        <?php endif; ?>
-
         <?php if ($action !== 'edit'): ?>
         <!-- Treatments List -->
         <div class="bg-white rounded-lg shadow-lg overflow-hidden fade-in" data-live-region="list">
-            <div class="px-6 py-4 border-b border-gray-200">
+            <div class="tl-listhead px-6 py-4 border-b border-gray-200">
                 <div class="flex justify-between items-center">
                     <h3 class="text-xl font-bold text-gray-800">
                         <i class="fas fa-list ml-2"></i>
@@ -1236,13 +877,13 @@ $currentPage = 'treatments';
                         }
                         ?>
                         <div class="treatment-card p-6 hover:bg-gray-50 <?= $payment_status_class ?>">
-                            <div class="flex items-center justify-between">
-                                <div class="flex-1">
+                            <div class="tl-row flex items-center justify-between">
+                                <div class="tl-main flex-1">
                                     <div class="flex items-center mb-2">
                                         <div class="bg-blue-100 p-2 rounded-full ml-3">
                                             <i class="fas fa-tooth text-blue-600"></i>
                                         </div>
-                                        <div class="flex-1">
+                                        <div class="tl-title flex-1">
                                             <div class="flex items-center justify-between">
                                                 <h4 class="text-lg font-semibold text-gray-900" data-hl>
                                                     <?= htmlspecialchars($treatment['patient_name']) ?>
@@ -1266,7 +907,7 @@ $currentPage = 'treatments';
                                                     <?php endif; ?>
                                                 </div>
                                             </div>
-                                            <div class="flex items-center text-sm text-gray-600 mt-1">
+                                            <div class="tl-meta flex items-center text-sm text-gray-600 mt-1">
                                                 <i class="fas fa-calendar ml-1"></i>
                                                 <span class="ml-4"><?= date('d/m/Y', strtotime($treatment['treatment_date'])) ?></span>
                                                 <?php if ($treatment['appointment_time']): ?>
@@ -1327,7 +968,7 @@ $currentPage = 'treatments';
                                     ?>
                                     
                                     <?php if ($treatment['cost'] > 0): ?>
-                                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4 text-sm">
+                                        <div class="tl-money grid grid-cols-1 md:grid-cols-3 gap-4 mt-4 text-sm">
                                             <div class="text-gray-600">
                                                 <i class="fas fa-money-bill text-blue-500 ml-1"></i>
                                                 <strong>التكلفة:</strong>
@@ -1415,7 +1056,7 @@ $currentPage = 'treatments';
                                     <?php endif; ?>
                                 </div>
                                 
- <div class="flex flex-col space-y-2 mr-4">
+ <div class="tl-actions flex flex-col space-y-2 mr-4">
     <!-- زر عرض التفاصيل -->
     <a href="treatment_details.php?id=<?= $treatment['id'] ?>"
        class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center">
@@ -1474,7 +1115,7 @@ $currentPage = 'treatments';
         </div>
 
         <!-- Pagination -->
-        <div data-live-region="pages">
+        <div class="tl-pages" data-live-region="pages">
         <?php if ($total_pages > 1): ?>
             <div class="mt-8 flex justify-center fade-in">
                 <nav class="flex items-center space-x-2 space-x-reverse">
@@ -1514,135 +1155,5 @@ $currentPage = 'treatments';
     <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
     <script src="../assets/js/live-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/live-search.js') ?>"></script>
     <script src="../assets/js/money-input.js?v=<?= filemtime(__DIR__ . '/../assets/js/money-input.js') ?>"></script>
-    <script>
-        // Appointment-Patient linking
-        function selectAppointmentPatient() {
-            const appointmentSelect = document.getElementById('appointmentSelect');
-            const patientSelect = document.getElementById('patientSelect');
-            
-            if (appointmentSelect.value) {
-                const selectedOption = appointmentSelect.options[appointmentSelect.selectedIndex];
-                const patientId = selectedOption.getAttribute('data-patient-id');
-                
-                if (patientId) {
-                    patientSelect.value = patientId;
-                }
-            }
-        }
-        
-        // Auto-focus on first input if form is visible
-        if (document.querySelector('select[name="patient_id"]')) {
-            document.querySelector('select[name="patient_id"]').focus();
-        }
-        
-        // Set initial appointment-patient selection
-        <?php if ($preselected_appointment): ?>
-        document.addEventListener('DOMContentLoaded', function() {
-            selectAppointmentPatient();
-        });
-        <?php endif; ?>
-
-        // Treatment Stages Management for Completion
-        <?php if ($action === 'complete' && $treatment_to_complete && !empty($treatment_to_complete['treatment_stages']) && $treatment_to_complete['treatment_stages'] !== '[]'): ?>
-        document.addEventListener('DOMContentLoaded', function() {
-            // Load treatment stages data
-            const treatmentStagesData = <?= $treatment_to_complete['treatment_stages'] ?>;
-            displayTreatmentStages(treatmentStagesData);
-        });
-
-        function displayTreatmentStages(stages) {
-            const container = document.getElementById('treatmentStagesDisplay');
-            if (!container || !stages || !Array.isArray(stages)) return;
-
-            let html = '<div class="space-y-3">';
-
-            stages.forEach((stage, index) => {
-                const isCompleted = stage.completed || false;
-                const statusClass = isCompleted ? 'bg-green-100 border-green-200 text-green-800' : 'bg-gray-100 border-gray-200 text-gray-600';
-                const iconClass = isCompleted ? 'fas fa-check-circle text-green-600' : 'fas fa-clock text-gray-400';
-
-                html += `
-                    <div class="flex items-center justify-between p-3 rounded-lg border ${statusClass}">
-                        <div class="flex items-center">
-                            <i class="${iconClass} ml-3"></i>
-                            <div>
-                                <div class="font-medium">${stage.title || 'مرحلة العلاج'}</div>
-                                <div class="text-sm opacity-75">${stage.description || ''}</div>
-                                ${stage.duration ? `<div class="text-xs opacity-60 mt-1">المدة المتوقعة: ${stage.duration}</div>` : ''}
-                            </div>
-                        </div>
-                        <div class="flex items-center space-x-reverse space-x-2">
-                            ${isCompleted ?
-                                `<span class="bg-green-500 text-white px-2 py-1 rounded text-xs">مكتمل</span>` :
-                                `<button type="button" class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-xs"
-                                         onclick="completeStage(${index})">إكمال</button>`
-                            }
-                        </div>
-                    </div>
-                `;
-            });
-
-            html += '</div>';
-
-            // Add progress summary
-            const completedStages = stages.filter(stage => stage.completed).length;
-            const totalStages = stages.length;
-            const progressPercentage = (completedStages / totalStages) * 100;
-
-            html += `
-                <div class="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
-                    <div class="flex items-center justify-between mb-2">
-                        <span class="text-sm font-medium text-blue-800">التقدم الإجمالي</span>
-                        <span class="text-xs text-blue-600">${completedStages} من ${totalStages}</span>
-                    </div>
-                    <div class="w-full bg-blue-200 rounded-full h-2">
-                        <div class="bg-blue-600 h-2 rounded-full transition-all duration-300" style="width: ${progressPercentage}%"></div>
-                    </div>
-                    <div class="text-xs text-blue-600 mt-1">${Math.round(progressPercentage)}% مكتمل</div>
-                </div>
-            `;
-
-            container.innerHTML = html;
-        }
-
-        function completeStage(stageIndex) {
-            if (confirm('هل تريد إكمال هذه المرحلة؟')) {
-                // Update the stage data
-                const treatmentStagesData = <?= $treatment_to_complete['treatment_stages'] ?>;
-                if (treatmentStagesData[stageIndex]) {
-                    treatmentStagesData[stageIndex].completed = true;
-                    treatmentStagesData[stageIndex].completedDate = new Date().toISOString().split('T')[0];
-
-                    // Update the display
-                    displayTreatmentStages(treatmentStagesData);
-
-                    // Send AJAX request to update the database
-                    updateTreatmentStages(<?= $treatment_to_complete['id'] ?>, treatmentStagesData);
-                }
-            }
-        }
-
-        function updateTreatmentStages(treatmentId, stagesData) {
-            const formData = new FormData();
-            formData.append('action', 'update_stages');
-            formData.append('treatment_id', treatmentId);
-            formData.append('treatment_stages', JSON.stringify(stagesData));
-
-            fetch(window.location.href, {
-                method: 'POST',
-                body: formData
-            })
-            .then(response => response.text())
-            .then(() => {
-                // Optionally show success message or reload
-                console.log('Treatment stages updated successfully');
-            })
-            .catch(error => {
-                console.error('Error updating treatment stages:', error);
-                alert('حدث خطأ في تحديث مراحل العلاج');
-            });
-        }
-        <?php endif; ?>
-    </script>
 </body>
 </html>

@@ -16,8 +16,8 @@ try {
     // إحصائيات الأشهر الـ 12 الماضية
     $monthlyStats = [];
     for ($i = 11; $i >= 0; $i--) {
-        $month = date('Y-m', strtotime("-$i months"));
-        $monthName = date('F Y', strtotime("-$i months"));
+        $month = date('Y-m', strtotime("first day of -$i month"));
+        $monthName = date('F Y', strtotime("first day of -$i month"));
         
         // علاجات الشهر
         $stmt = $pdo->prepare("
@@ -90,10 +90,10 @@ try {
     
     // إحصائيات الساعات
     $stmt = $pdo->prepare("
-        SELECT HOUR(COALESCE(treatment_date, created_at)) as hour, COUNT(*) as count
+        SELECT HOUR(created_at) as hour, COUNT(*) as count
         FROM treatments 
         WHERE doctor_id = ?
-        GROUP BY HOUR(COALESCE(treatment_date, created_at))
+        GROUP BY HOUR(created_at)
         ORDER BY hour
     ");
     $stmt->execute([$doctor_id]);
@@ -105,7 +105,7 @@ try {
 
 // Header configuration
 $pageTitle = 'التحليلات والإحصائيات';
-$pageIcon = 'fas fa-analytics';
+$pageIcon = 'fas fa-chart-line';
 $pageSubtitle = 'تحليلات مفصلة ومؤشرات الأداء';
 $currentPage = 'analytics';
 ?>
@@ -158,7 +158,7 @@ $currentPage = 'analytics';
             <div class="revenue-card rounded-lg shadow-lg p-6 text-white hover-scale">
                 <div class="flex items-center justify-between">
                     <div>
-                        <p class="text-sm opacity-90">إجمالي الإيرادات</p>
+                        <p class="text-sm opacity-90">إجمالي قيمة العلاجات</p>
                         <p class="text-2xl font-bold"><?= number_format(array_sum(array_column($monthlyStats, 'revenue')), 2) ?> ليرة سورية</p>
                     </div>
                     <i class="fas fa-chart-line text-3xl opacity-80"></i>
@@ -190,7 +190,7 @@ $currentPage = 'analytics';
         <div class="bg-white rounded-lg shadow-lg p-6 mb-8 fade-in">
             <h3 class="text-xl font-bold text-gray-800 mb-6">
                 <i class="fas fa-chart-area text-blue-500 ml-2"></i>
-                الإيرادات الشهرية
+                قيمة العلاجات الشهرية
             </h3>
             <div class="chart-container">
                 <canvas id="revenueChart"></canvas>
@@ -259,7 +259,7 @@ $currentPage = 'analytics';
                         <tr>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">نوع العلاج</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">عدد الحالات</th>
-                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">إجمالي الإيرادات</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">إجمالي قيمة العلاجات</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">متوسط التكلفة</th>
                         </tr>
                     </thead>
@@ -294,7 +294,7 @@ $currentPage = 'analytics';
             data: {
                 labels: <?= json_encode(array_column($monthlyStats, 'month')) ?>,
                 datasets: [{
-                    label: 'الإيرادات (ليرة سورية)',
+                    label: 'قيمة العلاجات (ليرة سورية)',
                     data: <?= json_encode(array_column($monthlyStats, 'revenue')) ?>,
                     borderColor: 'rgb(59, 130, 246)',
                     backgroundColor: 'rgba(59, 130, 246, 0.1)',

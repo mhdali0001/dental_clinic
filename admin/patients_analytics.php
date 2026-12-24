@@ -108,11 +108,16 @@ try {
             COUNT(CASE WHEN p.gender = 'male' THEN 1 END) as male_patients,
             COUNT(CASE WHEN p.gender = 'female' THEN 1 END) as female_patients,
             COALESCE(AVG(p.age), 0) as avg_age,
-            COUNT(DISTINCT t.id) as total_treatments,
-            COALESCE(SUM(t.cost), 0) as total_revenue
+            COALESCE(SUM(t.treatments_count), 0) as total_treatments,
+            COALESCE(SUM(t.total_cost), 0) as total_revenue
         FROM patients p
         LEFT JOIN users u ON p.created_by = u.id
-        LEFT JOIN treatments t ON p.id = t.patient_id
+        -- العلاجات مجمعة لكل مريض حتى لا يتكرر المريض بعدد علاجاته
+        LEFT JOIN (
+            SELECT patient_id, COUNT(*) as treatments_count, SUM(cost) as total_cost
+            FROM treatments
+            GROUP BY patient_id
+        ) t ON p.id = t.patient_id
         WHERE {$where_clause}
         GROUP BY u.id, u.full_name
         ORDER BY patients_count DESC
@@ -141,7 +146,7 @@ try {
         SELECT
             p.blood_type,
             COUNT(p.id) as count,
-            (COUNT(p.id) * 100.0 / (SELECT COUNT(*) FROM patients WHERE blood_type IS NOT NULL AND blood_type != '')) as percentage
+            (COUNT(p.id) * 100.0 / SUM(COUNT(p.id)) OVER()) as percentage
         FROM patients p
         WHERE {$where_clause} AND p.blood_type IS NOT NULL AND p.blood_type != ''
         GROUP BY p.blood_type
@@ -184,19 +189,13 @@ try {
             COUNT(CASE WHEN p.gender = 'male' THEN 1 END) as male_registrations,
             COUNT(CASE WHEN p.gender = 'female' THEN 1 END) as female_registrations
         FROM patients p
-        WHERE DATE(p.registration_date) BETWEEN ? AND ?
-        " . ($doctor_id !== 'all' ? "AND p.created_by = ?" : "") . "
-        " . ($gender !== 'all' ? "AND p.gender = ?" : "") . "
+        WHERE {$where_clause}
         GROUP BY DATE_FORMAT(p.registration_date, '%Y-%m')
         ORDER BY month DESC
         LIMIT 12
     ");
 
-    $monthly_params = [$date_from, $date_to];
-    if ($doctor_id !== 'all') $monthly_params[] = $doctor_id;
-    if ($gender !== 'all') $monthly_params[] = $gender;
-
-    $patient_analytics['monthly_registration']->execute($monthly_params);
+    $patient_analytics['monthly_registration']->execute($params);
     $patient_analytics['monthly_registration'] = $patient_analytics['monthly_registration']->fetchAll(PDO::FETCH_ASSOC);
 
     // أفضل المرضى (حسب الإنفاق)
@@ -511,7 +510,7 @@ $chart_data = [
                                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">إناث</th>
                                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">متوسط العمر</th>
                                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">العلاجات</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">الإيرادات</th>
+                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">قيمة العلاجات</th>
                             </tr>
                         </thead>
                         <tbody class="bg-white divide-y divide-gray-200">

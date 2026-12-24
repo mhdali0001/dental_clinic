@@ -34,9 +34,14 @@ if ($_POST && isset($_POST['action'])) {
                 break;
 
             case 'reschedule_followup':
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $_POST['new_date'] ?? '') || $_POST['new_date'] < date('Y-m-d')) {
+                    $error_message = "يرجى اختيار تاريخ صحيح ليس في الماضي";
+                    break;
+                }
+                // تبقى معلّقة لتظهر في القائمة والتنبيهات (كما في صفحة الطبيب)
                 $stmt = $pdo->prepare("
                     UPDATE follow_ups
-                    SET follow_up_date = ?, status = 'rescheduled'
+                    SET follow_up_date = ?, status = 'pending'
                     WHERE id = ?
                 ");
                 $stmt->execute([$_POST['new_date'], $_POST['followup_id']]);
@@ -66,12 +71,19 @@ if ($_POST && isset($_POST['action'])) {
                     $_POST['notes'],
                     $_SESSION['user_id']
                 ]);
-                $success_message = "تم إضافة المتابعة بنجاح";
-                break;
+                // إعادة توجيه حتى لا يكرر تحديث الصفحة الإضافة
+                $_SESSION['nurse_followup_success'] = "تم إضافة المتابعة بنجاح";
+                header('Location: follow_ups.php');
+                exit;
         }
     } catch (PDOException $e) {
         $error_message = "خطأ في قاعدة البيانات: " . $e->getMessage();
     }
+}
+
+if (isset($_SESSION['nurse_followup_success'])) {
+    $success_message = $_SESSION['nurse_followup_success'];
+    unset($_SESSION['nurse_followup_success']);
 }
 
 // فلترة النتائج
@@ -80,7 +92,7 @@ $filter_type = $_GET['type'] ?? 'all';
 $filter_date = $_GET['date'] ?? '';
 
 // بناء استعلام البحث
-$where_conditions = ["f.status = ?"];
+$where_conditions = [$filter_status === 'pending' ? "f.status IN (?, 'rescheduled')" : "f.status = ?"];
 $params = [$filter_status];
 
 if ($filter_type !== 'all') {
@@ -117,13 +129,13 @@ try {
 try {
     $stats = [];
 
-    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE status = 'pending'");
+    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE status IN ('pending', 'rescheduled')");
     $stats['pending'] = $stmt->fetchColumn();
 
-    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE follow_up_date = CURDATE() AND status = 'pending'");
+    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE follow_up_date = CURDATE() AND status IN ('pending', 'rescheduled')");
     $stats['today'] = $stmt->fetchColumn();
 
-    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE follow_up_date < CURDATE() AND status = 'pending'");
+    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE follow_up_date < CURDATE() AND status IN ('pending', 'rescheduled')");
     $stats['overdue'] = $stmt->fetchColumn();
 
     $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE status = 'completed'");
@@ -317,7 +329,7 @@ try {
                         <?php
                         $priority_class = "priority-{$followup['priority']}";
                         $status_class = "status-{$followup['status']}";
-                        $is_overdue = $followup['follow_up_date'] < date('Y-m-d') && $followup['status'] === 'pending';
+                        $is_overdue = $followup['follow_up_date'] < date('Y-m-d') && in_array($followup['status'], ['pending', 'rescheduled']);
                         $type_icon = [
                             'birthday' => 'fas fa-birthday-cake',
                             'treatment' => 'fas fa-medical-kit',
@@ -418,7 +430,7 @@ try {
                                         </span>
                                     </div>
 
-                                    <?php if ($followup['status'] === 'pending'): ?>
+                                    <?php if (in_array($followup['status'], ['pending', 'rescheduled'])): ?>
                                         <button onclick="completeFollowup(<?= $followup['id'] ?>)"
                                                 class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center justify-center">
                                             <i class="fas fa-check ml-1"></i>

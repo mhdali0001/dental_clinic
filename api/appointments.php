@@ -28,6 +28,10 @@ try {
         default:
             throw new Exception('Method not allowed');
     }
+} catch (PDOException $e) {
+    // لا يظهر نص خطأ قاعدة البيانات للمستخدم
+    error_log('API: ' . $e->getMessage());
+    echo json_encode(['success' => false, 'message' => 'خطأ في قاعدة البيانات']);
 } catch (Exception $e) {
     echo json_encode([
         'success' => false,
@@ -107,14 +111,15 @@ function handleGetRequest() {
 }
 
 function handlePostRequest() {
+    $_POST += array_fill_keys(['patient_id', 'appointment_date', 'appointment_time', 'treatment_type'], '');
     // Add new appointment
     $data = [
         'patient_id' => (int)$_POST['patient_id'],
-        'appointment_date' => sanitizeInput($_POST['appointment_date']),
-        'appointment_time' => sanitizeInput($_POST['appointment_time']),
-        'treatment_type' => sanitizeInput($_POST['treatment_type']),
+        'appointment_date' => trim($_POST['appointment_date']),
+        'appointment_time' => trim($_POST['appointment_time']),
+        'treatment_type' => trim($_POST['treatment_type']),
         'estimated_duration' => (int)($_POST['estimated_duration'] ?? 30),
-        'notes' => sanitizeInput($_POST['notes'] ?? '')
+        'notes' => trim($_POST['notes'] ?? '')
     ];
     
     // Validation
@@ -167,6 +172,7 @@ function handlePostRequest() {
 function handlePutRequest() {
     // Update appointment
     parse_str(file_get_contents("php://input"), $putData);
+    $putData += array_fill_keys(['patient_id', 'appointment_date', 'appointment_time', 'treatment_type'], '');
     
     if (!isset($putData['id'])) {
         throw new Exception('معرف الموعد مطلوب');
@@ -183,7 +189,7 @@ function handlePutRequest() {
     
     if (isset($putData['status'])) {
         // Update appointment status only
-        $status = sanitizeInput($putData['status']);
+        $status = trim($putData['status']);
         $validStatuses = ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'];
         
         if (!in_array($status, $validStatuses)) {
@@ -206,11 +212,11 @@ function handlePutRequest() {
         // Full appointment update
         $data = [
             'patient_id' => (int)$putData['patient_id'],
-            'appointment_date' => sanitizeInput($putData['appointment_date']),
-            'appointment_time' => sanitizeInput($putData['appointment_time']),
-            'treatment_type' => sanitizeInput($putData['treatment_type']),
+            'appointment_date' => trim($putData['appointment_date']),
+            'appointment_time' => trim($putData['appointment_time']),
+            'treatment_type' => trim($putData['treatment_type']),
             'estimated_duration' => (int)($putData['estimated_duration'] ?? 30),
-            'notes' => sanitizeInput($putData['notes'] ?? '')
+            'notes' => trim($putData['notes'] ?? '')
         ];
         
         // Validation
@@ -277,7 +283,7 @@ function handleDeleteRequest() {
     
     if ($db->execute($query, [$appointmentId])) {
         // Remove from waiting list if exists
-        $waitingQuery = "UPDATE waiting_list SET status = 'cancelled' 
+        $waitingQuery = "DELETE FROM waiting_list 
                         WHERE appointment_id = ? AND status = 'waiting'";
         $db->execute($waitingQuery, [$appointmentId]);
         

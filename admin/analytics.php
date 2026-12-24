@@ -441,7 +441,7 @@ if (!empty($analytics_data['daily_performance'])) {
                                 <span class="text-lg font-bold text-purple-600"><?= $doctor['total_appointments'] ?></span>
                             </div>
                             <div class="flex justify-between items-center">
-                                <span class="text-sm text-gray-600">الإيرادات</span>
+                                <span class="text-sm text-gray-600">قيمة العلاجات</span>
                                 <span class="text-lg font-bold text-yellow-600"><?= number_format($doctor['total_revenue']) ?> ل.س</span>
                             </div>
                             <div class="flex justify-between items-center">
@@ -904,7 +904,7 @@ if (!empty($analytics_data['daily_performance'])) {
                 data: {
                     labels: chartData.dates,
                     datasets: [{
-                        label: 'الإيرادات اليومية',
+                        label: 'قيمة العلاجات اليومية',
                         data: chartData.revenue,
                         backgroundColor: 'rgba(245, 158, 11, 0.8)',
                         borderColor: 'rgb(245, 158, 11)',
@@ -933,7 +933,7 @@ if (!empty($analytics_data['daily_performance'])) {
                             cornerRadius: 8,
                             callbacks: {
                                 label: function(context) {
-                                    return `الإيرادات: ${context.parsed.y.toLocaleString()} ل.س`;
+                                    return `قيمة العلاجات: ${context.parsed.y.toLocaleString()} ل.س`;
                                 }
                             }
                         }

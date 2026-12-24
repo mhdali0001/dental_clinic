@@ -20,18 +20,56 @@ $action = $_GET['action'] ?? '';
 $success_message = '';
 $error_message = '';
 
-// إضافة موعد جديد
-if ($_POST && $action === 'add') {
+// تعديل موعد: نفس نموذج الحجز معبّأ ببياناته (المكتمل والملغي لا يُعدَّلان)
+$editing = null;
+if ($action === 'edit') {
+    $stmt = $pdo->prepare("SELECT * FROM appointments WHERE id = ? AND status IN ('scheduled', 'confirmed')");
+    $stmt->execute([(int)($_GET['id'] ?? 0)]);
+    $editing = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    if ($editing) {
+        $editing['appointment_time'] = substr($editing['appointment_time'], 0, 5);
+    } else {
+        $action = '';
+        $error_message = 'لا يمكن تعديل هذا الموعد';
+    }
+}
+$is_form = $action === 'add' || $action === 'edit';
+
+// حجز موعد أو تعديله
+if ($_POST && $is_form) {
     try {
-        // التحقق من تعارض الأوقات
-        $stmt = $pdo->prepare("
-            SELECT COUNT(*) FROM appointments 
-            WHERE appointment_date = ? AND appointment_time = ? AND status != 'cancelled'
-        ");
-        $stmt->execute([$_POST['appointment_date'], $_POST['appointment_time']]);
-        
-        if ($stmt->fetchColumn() > 0) {
-            $error_message = "يوجد موعد آخر في نفس الوقت!";
+        $date = (string)($_POST['appointment_date'] ?? '');
+        $time = substr((string)($_POST['appointment_time'] ?? ''), 0, 5);
+        $duration = (int)($_POST['estimated_duration'] ?? 30) ?: 30;
+        // عند التعديل يُسمح ببقاء وقت الموعد كما هو ولو مضى
+        $same_time = $editing && $date === $editing['appointment_date'] && $time === $editing['appointment_time'];
+
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) || !preg_match('/^\d{2}:\d{2}$/D', $time)) {
+            $error_message = 'يرجى اختيار يوم ووقت الموعد';
+        } elseif (!$same_time && $date < date('Y-m-d')) {
+            $error_message = 'لا يمكن حجز موعد في وقت مضى';
+        } elseif (checkAppointmentConflict($date, $time . ':00', $duration, $editing['id'] ?? null)) {
+            $error_message = 'يوجد موعد آخر يتعارض مع هذا الوقت!';
+        } elseif ($editing) {
+            $stmt = $pdo->prepare("
+                UPDATE appointments SET patient_id = ?, appointment_date = ?, appointment_time = ?, treatment_type = ?,
+                       estimated_duration = ?, notes = ?, updated_at = NOW()
+                WHERE id = ?
+            ");
+            $stmt->execute([$_POST['patient_id'], $date, $time, $_POST['treatment_type'], $duration, $_POST['notes'] ?? '', $editing['id']]);
+            // تأجيل الموعد إلى يوم آخر يخرج المريض من قائمة انتظاره
+            if ($date !== $editing['appointment_date']) {
+                $pdo->prepare("DELETE FROM waiting_list WHERE appointment_id = ? AND status = 'waiting'")->execute([$editing['id']]);
+            }
+            logActivity($_SESSION['user_id'], 'update', 'appointments', $editing['id'], 'تم تعديل الموعد');
+            if ($_SESSION['user_role'] === 'doctor') {
+                $_SESSION['appointments_success'] = 'تم تعديل الموعد بنجاح';
+                header('Location: ../doctor/appointments.php?date=' . urlencode($date));
+                exit;
+            }
+            $_SESSION['nurse_appointments_success'] = 'تم تعديل الموعد بنجاح';
+            header('Location: appointments.php?date=' . urlencode($date));
+            exit;
         } else {
             $stmt = $pdo->prepare("
                 INSERT INTO appointments (patient_id, appointment_date, appointment_time, treatment_type,
@@ -57,8 +95,9 @@ if ($_POST && $action === 'add') {
                     exit;
                 }
 
-                $success_message = "تم حجز الموعد بنجاح";
-                $action = ''; // إخفاء النموذج
+                $_SESSION['nurse_appointments_success'] = "تم حجز الموعد بنجاح";
+                header('Location: appointments.php?date=' . urlencode($_POST['appointment_date']));
+                exit;
             }
         }
     } catch (PDOException $e) {
@@ -76,7 +115,7 @@ if ($_POST && $action === 'add') {
 // تأكيد موعد
 if ($action === 'confirm' && isset($_GET['id'])) {
     try {
-        $stmt = $pdo->prepare("UPDATE appointments SET status = 'confirmed' WHERE id = ?");
+        $stmt = $pdo->prepare("UPDATE appointments SET status = 'confirmed' WHERE id = ? AND status = 'scheduled'");
         $result = $stmt->execute([$_GET['id']]);
         if ($result) {
             $success_message = "تم تأكيد الموعد بنجاح";
@@ -89,7 +128,7 @@ if ($action === 'confirm' && isset($_GET['id'])) {
 // إلغاء موعد
 if ($action === 'cancel' && isset($_GET['id'])) {
     try {
-        $stmt = $pdo->prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?");
+        $stmt = $pdo->prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ? AND status != 'completed'");
         $result = $stmt->execute([$_GET['id']]);
         if ($result) {
             $success_message = "تم إلغاء الموعد بنجاح";
@@ -101,6 +140,13 @@ if ($action === 'cancel' && isset($_GET['id'])) {
 
 // تحديد التاريخ المحدد
 $selected_date = $_GET['date'] ?? date('Y-m-d');
+if (!is_string($selected_date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $selected_date)) {
+    $selected_date = date('Y-m-d');
+}
+if (isset($_SESSION['nurse_appointments_success'])) {
+    $success_message = $_SESSION['nurse_appointments_success'];
+    unset($_SESSION['nurse_appointments_success']);
+}
 $today = date('Y-m-d');
 
 // جلب المواعيد
@@ -162,21 +208,27 @@ try {
 }
 
 // مريض محدد مسبقاً
-$preselected_patient = $_GET['patient_id'] ?? null;
+$preselected_patient = (int)($_GET['patient_id'] ?? 0) ?: null;
 
 // إغلاق نموذج الحجز: الطبيب يعود إلى جدول مواعيده
 $form_close_url = ($_SESSION['user_role'] === 'doctor' ? '../doctor/appointments.php' : '') . '?date=' . urlencode($selected_date);
 
 // ---------- بيانات صفحة حجز موعد (design/حجز موعد .jpg) ----------
-if ($action === 'add') {
-    $pageTitle = 'حجز موعد جديد';
+if ($is_form) {
+    $pageTitle = $editing ? 'تعديل موعد' : 'حجز موعد جديد';
     $pageIcon = 'fas fa-calendar-plus';
     $pageSubtitle = 'اختر المريض والإجراء، ثم اليوم والوقت المتاح';
 
     // الأوقات المعروضة في شبكة الأوقات (نفس الأوقات المقترحة سابقاً)
     $booking_slots = ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30'];
     $booking_types = ['فحص عام', 'تنظيف أسنان', 'حشو أسنان', 'علاج جذور', 'خلع أسنان', 'زراعة أسنان', 'تقويم أسنان', 'تبييض أسنان', 'أخرى'];
-    $booking_date = ($_POST['appointment_date'] ?? $selected_date) < $today ? $today : ($_POST['appointment_date'] ?? $selected_date);
+    // ما أُرسل بالنموذج، وإلا بيانات الموعد المعدَّل
+    $old = $_POST ?: ($editing ?: []);
+    if ($editing && !in_array($editing['treatment_type'], $booking_types, true)) $booking_types[] = $editing['treatment_type'];
+    $booking_durations = [15, 30, 45, 60, 90, 120];
+    if ($editing && !in_array((int)$editing['estimated_duration'], $booking_durations, true)) $booking_durations[] = (int)$editing['estimated_duration'];
+    $booking_date = $old['appointment_date'] ?? $selected_date;
+    if ($booking_date < $today && $booking_date !== ($editing['appointment_date'] ?? '')) $booking_date = $today;
     $list_url = ($_SESSION['user_role'] === 'doctor' ? '../doctor/appointments.php' : 'appointments.php');
 
     try {
@@ -256,12 +308,12 @@ if ($action === 'add') {
             </div>
         <?php endif; ?>
 
-        <?php if ($action === 'add'): ?>
+        <?php if ($is_form): ?>
         <!-- ================= حجز موعد جديد (design/حجز موعد .jpg) ================= -->
         <form method="POST" id="bookingForm" novalidate>
-            <input type="hidden" name="action" value="add">
+            <input type="hidden" name="action" value="<?= $action ?>">
             <input type="hidden" name="appointment_date" id="bkDate" value="<?= htmlspecialchars($booking_date) ?>">
-            <input type="hidden" name="appointment_time" id="bkTime" value="<?= htmlspecialchars($_POST['appointment_time'] ?? '') ?>">
+            <input type="hidden" name="appointment_time" id="bkTime" value="<?= htmlspecialchars($old['appointment_time'] ?? '') ?>">
 
             <div class="edsm-booking-grid">
                 <!-- العمود الأيمن: النموذج + مواعيد اليوم -->
@@ -272,7 +324,7 @@ if ($action === 'add') {
                         <label for="bkPatientSearch" class="edsm-label">بحث عن مريض</label>
                         <select name="patient_id" id="bkPatient" class="edsm-field">
                             <option value="">اختر المريض...</option>
-                            <?php $picked = $_POST['patient_id'] ?? $preselected_patient; ?>
+                            <?php $picked = $old['patient_id'] ?? $preselected_patient; ?>
                             <?php foreach ($booking_patients as $patient): ?>
                                 <option value="<?= $patient['id'] ?>" data-name="<?= htmlspecialchars($patient['name']) ?>"
                                         data-phone="<?= htmlspecialchars($patient['phone'] ?? '') ?>" data-age="<?= htmlspecialchars($patient['age'] ?? '') ?>"
@@ -290,19 +342,19 @@ if ($action === 'add') {
                         <select name="treatment_type" id="bkType" class="edsm-field">
                             <option value="">اختر الإجراء</option>
                             <?php foreach ($booking_types as $type): ?>
-                                <option value="<?= htmlspecialchars($type) ?>" <?= ($_POST['treatment_type'] ?? '') === $type ? 'selected' : '' ?>><?= htmlspecialchars($type) ?></option>
+                                <option value="<?= htmlspecialchars($type) ?>" <?= ($old['treatment_type'] ?? '') === $type ? 'selected' : '' ?>><?= htmlspecialchars($type) ?></option>
                             <?php endforeach; ?>
                         </select>
 
                         <label for="bkDuration" class="edsm-label mt-4">المدة المتوقعة</label>
                         <select name="estimated_duration" id="bkDuration" class="edsm-field">
-                            <?php foreach ([15, 30, 45, 60, 90, 120] as $minutes): ?>
-                                <option value="<?= $minutes ?>" <?= (int)($_POST['estimated_duration'] ?? 30) === $minutes ? 'selected' : '' ?>><?= $minutes ?> دقيقة</option>
+                            <?php foreach ($booking_durations as $minutes): ?>
+                                <option value="<?= $minutes ?>" <?= (int)($old['estimated_duration'] ?? 30) === $minutes ? 'selected' : '' ?>><?= $minutes ?> دقيقة</option>
                             <?php endforeach; ?>
                         </select>
 
                         <label for="bkNotes" class="edsm-label mt-4">ملاحظات</label>
-                        <textarea name="notes" id="bkNotes" rows="3" class="edsm-field" style="height: auto; padding: 10px 12px;" placeholder="ملاحظات (اختياري)"><?= htmlspecialchars($_POST['notes'] ?? '') ?></textarea>
+                        <textarea name="notes" id="bkNotes" rows="3" class="edsm-field" style="height: auto; padding: 10px 12px;" placeholder="ملاحظات (اختياري)"><?= htmlspecialchars($old['notes'] ?? '') ?></textarea>
 
                         <div class="edsm-booking-summary mt-4" id="bkSummary">
                             <i class="far fa-calendar-check"></i>
@@ -310,7 +362,7 @@ if ($action === 'add') {
                         </div>
 
                         <div class="grid grid-cols-2 gap-3 mt-4">
-                            <button type="submit" class="edsm-btn edsm-btn-navy edsm-btn-lg"><i class="fas fa-calendar-plus"></i> حجز الموعد</button>
+                            <button type="submit" class="edsm-btn edsm-btn-navy edsm-btn-lg"><i class="fas fa-calendar-plus"></i> <?= $editing ? 'حفظ التعديل' : 'حجز الموعد' ?></button>
                             <a href="<?= htmlspecialchars($form_close_url) ?>" class="edsm-btn edsm-btn-sky edsm-btn-lg">إلغاء</a>
                         </div>
                     </div>
@@ -589,6 +641,14 @@ if ($action === 'add') {
                                         </a>
                                     <?php endif; ?>
                                     
+                                    <?php if (in_array($appointment['status'], ['scheduled', 'confirmed'], true)): ?>
+                                        <a href="?action=edit&id=<?= $appointment['id'] ?>&date=<?= $selected_date ?>"
+                                           class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm transition flex items-center justify-center">
+                                            <i class="fas fa-edit ml-1"></i>
+                                            تعديل
+                                        </a>
+                                    <?php endif; ?>
+
                                     <?php if ($appointment['status'] !== 'cancelled' && $appointment['status'] !== 'completed'): ?>
                                         <a href="?action=cancel&id=<?= $appointment['id'] ?>&date=<?= $selected_date ?>" 
                                            onclick="return confirm('هل أنت متأكد من إلغاء هذا الموعد؟')"
@@ -613,12 +673,14 @@ if ($action === 'add') {
         <?php endif; ?>
     </div>
 
-    <?php if ($action === 'add'): ?>
+    <?php if ($is_form): ?>
     <script src="../assets/js/patient-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/patient-search.js') ?>"></script>
     <script>
     (function () {
         const SLOTS = <?= json_encode($booking_slots) ?>;
         const DAY_COUNTS = <?= json_encode($booking_day_counts, JSON_FORCE_OBJECT) ?>;
+        // الموعد المعدَّل لا يحجز على نفسه، ويبقى وقته مقبولاً ولو مضى
+        const EDIT = <?= json_encode($editing ? ['id' => (int)$editing['id'], 'date' => $editing['appointment_date'], 'time' => $editing['appointment_time']] : null) ?>;
         const LIST_URL = <?= json_encode($list_url) ?>;
         const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
         const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -639,10 +701,15 @@ if ($action === 'add') {
         const summaryEl = document.getElementById('bkSummary');
         const errorEl = document.getElementById('bkFormError');
 
-        if (!dateInput.value || dateInput.value < TODAY) dateInput.value = TODAY;
+        if (!dateInput.value || (dateInput.value < TODAY && dateInput.value !== EDIT?.date)) dateInput.value = TODAY;
         let view = parse(dateInput.value);
         view.setDate(1);
-        let booked = {}; // HH:MM -> patient name (للتاريخ المختار)
+        let booked = []; // {from, to, name} بالدقائق لمواعيد التاريخ المختار
+        const durationEl = document.getElementById('bkDuration');
+        const minutes = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+        // اسم صاحب الموعد المتعارض مع (الوقت + المدة المختارة) أو undefined
+        const bookedBy = t => booked.find(b => minutes(t) < b.to && minutes(t) + Number(durationEl.value) > b.from)?.name;
+        const isKept = (day, t) => !!EDIT && day === EDIT.date && t === EDIT.time;
 
         // ---------- المريض ----------
         const patientSelect = document.getElementById('bkPatient');
@@ -711,13 +778,15 @@ if ($action === 'add') {
             const day = dateInput.value;
             document.getElementById('bkDayListLink').href = LIST_URL + '?date=' + day;
             slotsEl.innerHTML = '<div class="edsm-slot-loading"><i class="fas fa-spinner fa-spin"></i> جاري تحميل الأوقات...</div>';
-            booked = {};
+            booked = [];
             try {
                 const res = await fetch('../api/appointments.php?date=' + encodeURIComponent(day));
                 const data = await res.json();
                 if (dateInput.value !== day) return; // تغيّر اليوم أثناء التحميل
                 (data.appointments || []).forEach(a => {
-                    if (a.status !== 'cancelled') booked[String(a.appointment_time).slice(0, 5)] = a.patient_name;
+                    if (!['scheduled', 'confirmed'].includes(a.status) || (EDIT && Number(a.id) === EDIT.id)) return;
+                    const from = minutes(String(a.appointment_time));
+                    booked.push({ from, to: from + (Number(a.estimated_duration) || 30), name: a.patient_name });
                 });
             } catch (err) { /* تبقى الشبكة دون حالات الحجز */ }
             renderSlots();
@@ -725,14 +794,16 @@ if ($action === 'add') {
 
         function renderSlots() {
             const day = dateInput.value;
-            const times = Array.from(new Set([...SLOTS, ...Object.keys(booked)])).sort();
+            const starts = booked.map(b => pad(Math.floor(b.from / 60)) + ':' + pad(b.from % 60));
+            const times = Array.from(new Set([...SLOTS, ...starts])).sort();
             slotsEl.innerHTML = times.map(t => {
-                const isBooked = !!booked[t];
-                const isPast = day === TODAY && t <= nowTime;
+                const owner = bookedBy(t);
+                const isBooked = owner !== undefined;
+                const isPast = day === TODAY && t <= nowTime && !isKept(day, t);
                 const cls = ['edsm-slot', isBooked ? 'is-booked' : (isPast ? 'is-past' : 'is-free')];
                 if (timeInput.value === t && !isBooked) cls.push('is-selected');
                 const label = isBooked ? 'محجوز' : (isPast ? 'انتهى' : 'متوفر');
-                const title = isBooked ? ' title="' + esc(booked[t]) + '"' : '';
+                const title = isBooked ? ' title="' + esc(owner) + '"' : '';
                 return '<button type="button" class="' + cls.join(' ') + '" data-time="' + t + '"' + (isBooked || isPast ? ' disabled' : '') + title + '>' +
                        '<span class="edsm-num">' + t + '</span><small>' + label + '</small></button>';
             }).join('');
@@ -748,7 +819,7 @@ if ($action === 'add') {
         });
         customTime.addEventListener('change', () => {
             const t = customTime.value;
-            if (booked[t]) {
+            if (bookedBy(t) !== undefined) {
                 timeInput.value = '';
                 renderSlots();
                 showError('هذا الوقت محجوز لمريض آخر، اختر وقتاً آخر');
@@ -768,6 +839,8 @@ if ($action === 'add') {
                 : 'اليوم: <strong>' + dateText + '</strong> — اختر الوقت من شبكة الأوقات';
         }
 
+        durationEl.addEventListener('change', renderSlots);
+
         // ---------- التحقق قبل الإرسال ----------
         function showError(msg) { errorEl.textContent = msg; errorEl.classList.remove('hidden'); errorEl.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
         function hideError() { errorEl.classList.add('hidden'); }
@@ -776,8 +849,8 @@ if ($action === 'add') {
             if (!patientSelect.value) msg = 'يرجى اختيار المريض';
             else if (!document.getElementById('bkType').value) msg = 'يرجى اختيار الإجراء';
             else if (!timeInput.value) msg = 'يرجى اختيار وقت الموعد من شبكة الأوقات';
-            else if (booked[timeInput.value]) msg = 'هذا الوقت محجوز لمريض آخر، اختر وقتاً آخر';
-            else if (dateInput.value === TODAY && timeInput.value <= nowTime) msg = 'لا يمكن حجز موعد في وقت مضى';
+            else if (bookedBy(timeInput.value) !== undefined) msg = 'هذا الوقت محجوز لمريض آخر، اختر وقتاً آخر';
+            else if (dateInput.value === TODAY && timeInput.value <= nowTime && !isKept(dateInput.value, timeInput.value)) msg = 'لا يمكن حجز موعد في وقت مضى';
             if (msg) { e.preventDefault(); showError(msg); }
         });
 

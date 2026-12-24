@@ -28,6 +28,10 @@ try {
         default:
             throw new Exception('Method not allowed');
     }
+} catch (PDOException $e) {
+    // لا يظهر نص خطأ قاعدة البيانات للمستخدم
+    error_log('API: ' . $e->getMessage());
+    echo json_encode(['success' => false, 'message' => 'خطأ في قاعدة البيانات']);
 } catch (Exception $e) {
     echo json_encode([
         'success' => false,
@@ -47,7 +51,7 @@ function handleGetRequest() {
             throw new Exception('المريض غير موجود');
         }
         
-        $treatments = getPatientTreatments($patientId);
+        $treatments = hideTreatmentMoney(getPatientTreatments($patientId));
         
         echo json_encode([
             'success' => true,
@@ -84,19 +88,25 @@ function handleGetRequest() {
 }
 
 function handlePostRequest() {
+    $_POST += array_fill_keys(['name', 'phone', 'age', 'gender'], '');
     // Add new patient
     $data = [
-        'name' => sanitizeInput($_POST['name']),
-        'phone' => sanitizeInput($_POST['phone']),
+        'name' => trim($_POST['name']),
+        'phone' => trim($_POST['phone']),
         'age' => (int)$_POST['age'],
-        'gender' => sanitizeInput($_POST['gender']),
-        'address' => sanitizeInput($_POST['address'] ?? ''),
-        'email' => sanitizeInput($_POST['email'] ?? ''),
-        'emergency_contact' => sanitizeInput($_POST['emergency_contact'] ?? ''),
-        'medical_history' => sanitizeInput($_POST['medical_history'] ?? ''),
-        'allergies' => sanitizeInput($_POST['allergies'] ?? ''),
-        'blood_type' => sanitizeInput($_POST['blood_type'] ?? '')
+        'gender' => trim($_POST['gender']),
+        'address' => trim($_POST['address'] ?? ''),
+        'email' => trim($_POST['email'] ?? ''),
+        'emergency_contact' => trim($_POST['emergency_contact'] ?? ''),
+        'medical_history' => trim($_POST['medical_history'] ?? ''),
+        'allergies' => trim($_POST['allergies'] ?? ''),
+        'blood_type' => trim($_POST['blood_type'] ?? '')
     ];
+    
+    // توحيد الهاتف كما في نماذج المريض
+    if ($data['phone'] !== '' && ($phoneError = normalizePatientPhones($data))) {
+        throw new Exception($phoneError);
+    }
     
     // Validation
     if (empty($data['name']) || empty($data['phone']) || empty($data['age']) || empty($data['gender'])) {
@@ -140,6 +150,7 @@ function handlePostRequest() {
 function handlePutRequest() {
     // Update patient
     parse_str(file_get_contents("php://input"), $putData);
+    $putData += array_fill_keys(['name', 'phone', 'age', 'gender'], '');
     
     if (!isset($putData['id'])) {
         throw new Exception('معرف المريض مطلوب');
@@ -155,17 +166,22 @@ function handlePutRequest() {
     }
     
     $data = [
-        'name' => sanitizeInput($putData['name']),
-        'phone' => sanitizeInput($putData['phone']),
+        'name' => trim($putData['name']),
+        'phone' => trim($putData['phone']),
         'age' => (int)$putData['age'],
-        'gender' => sanitizeInput($putData['gender']),
-        'address' => sanitizeInput($putData['address'] ?? ''),
-        'email' => sanitizeInput($putData['email'] ?? ''),
-        'emergency_contact' => sanitizeInput($putData['emergency_contact'] ?? ''),
-        'medical_history' => sanitizeInput($putData['medical_history'] ?? ''),
-        'allergies' => sanitizeInput($putData['allergies'] ?? ''),
-        'blood_type' => sanitizeInput($putData['blood_type'] ?? '')
+        'gender' => trim($putData['gender']),
+        'address' => trim($putData['address'] ?? ''),
+        'email' => trim($putData['email'] ?? ''),
+        'emergency_contact' => trim($putData['emergency_contact'] ?? ''),
+        'medical_history' => trim($putData['medical_history'] ?? ''),
+        'allergies' => trim($putData['allergies'] ?? ''),
+        'blood_type' => trim($putData['blood_type'] ?? '')
     ];
+    
+    // توحيد الهاتف كما في نماذج المريض
+    if ($data['phone'] !== '' && ($phoneError = normalizePatientPhones($data))) {
+        throw new Exception($phoneError);
+    }
     
     // Validation
     if (empty($data['name']) || empty($data['phone']) || empty($data['age']) || empty($data['gender'])) {
@@ -211,6 +227,10 @@ function handlePutRequest() {
 
 function handleDeleteRequest() {
     // Soft delete patient
+    if (!in_array($_SESSION['user_role'], ['doctor', 'admin'], true)) {
+        http_response_code(403);
+        throw new Exception('لا تملك صلاحية حذف المريض');
+    }
     parse_str(file_get_contents("php://input"), $deleteData);
     
     if (!isset($deleteData['id'])) {

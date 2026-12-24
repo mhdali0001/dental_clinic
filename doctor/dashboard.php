@@ -73,7 +73,8 @@ try {
                t.id as treatment_id, t.diagnosis, t.treatment_details
         FROM appointments a 
         JOIN patients p ON a.patient_id = p.id 
-        LEFT JOIN treatments t ON a.id = t.appointment_id
+        -- علاج واحد لكل موعد حتى لا يتكرر الموعد في القائمة
+        LEFT JOIN treatments t ON t.id = (SELECT MIN(t2.id) FROM treatments t2 WHERE t2.appointment_id = a.id)
         WHERE DATE(a.appointment_date) = ?
         AND a.status IN ('scheduled', 'confirmed')
         ORDER BY COALESCE(a.appointment_time, a.appointment_date)
@@ -139,7 +140,7 @@ try {
         // Today's follow-ups
         $stmt = $pdo->prepare("
             SELECT COUNT(*) FROM follow_ups
-            WHERE follow_up_date = CURDATE() AND status = 'pending'
+            WHERE follow_up_date = CURDATE() AND status IN ('pending', 'rescheduled')
         ");
         $stmt->execute();
         $followUpStats['today'] = $stmt->fetchColumn();
@@ -147,7 +148,7 @@ try {
         // Overdue follow-ups
         $stmt = $pdo->prepare("
             SELECT COUNT(*) FROM follow_ups
-            WHERE follow_up_date < CURDATE() AND status = 'pending'
+            WHERE follow_up_date < CURDATE() AND status IN ('pending', 'rescheduled')
         ");
         $stmt->execute();
         $followUpStats['overdue'] = $stmt->fetchColumn();
@@ -156,7 +157,7 @@ try {
         $stmt = $pdo->prepare("
             SELECT COUNT(*) FROM follow_ups
             WHERE follow_up_date BETWEEN DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)
-            AND status = 'pending'
+            AND status IN ('pending', 'rescheduled')
         ");
         $stmt->execute();
         $followUpStats['upcoming'] = $stmt->fetchColumn();
@@ -164,7 +165,7 @@ try {
         // Total pending follow-ups
         $stmt = $pdo->prepare("
             SELECT COUNT(*) FROM follow_ups
-            WHERE status = 'pending'
+            WHERE status IN ('pending', 'rescheduled')
         ");
         $stmt->execute();
         $followUpStats['total_pending'] = $stmt->fetchColumn();
@@ -174,7 +175,7 @@ try {
             SELECT fu.*, p.name as patient_name, p.phone
             FROM follow_ups fu
             JOIN patients p ON fu.patient_id = p.id
-            WHERE fu.status = 'pending' AND fu.follow_up_date >= CURDATE()
+            WHERE fu.status IN ('pending', 'rescheduled') AND fu.follow_up_date >= CURDATE()
             ORDER BY fu.follow_up_date ASC, fu.priority = 'urgent' DESC, fu.priority = 'high' DESC
             LIMIT 5
         ");
@@ -503,7 +504,7 @@ $currentPage = 'dashboard';
         <div class="edsm-card fade-in">
             <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-5">
                 <div>
-                    <h3 class="edsm-card-title"><i class="fas fa-chart-line"></i> الإيرادات الشهرية</h3>
+                    <h3 class="edsm-card-title"><i class="fas fa-chart-line"></i> قيمة العلاجات الشهرية</h3>
                     <p class="text-sm text-gray-500 mt-1"><?= $arabicMonths[(int)date('n')] . ' ' . date('Y') ?></p>
                 </div>
                 <div class="flex items-center gap-3">

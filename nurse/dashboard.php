@@ -40,13 +40,13 @@ try {
     $totalActivePatients = $stmt->fetchColumn();
 
     // إحصائيات المتابعات
-    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE status = 'pending'");
+    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE status IN ('pending', 'rescheduled')");
     $pendingFollowups = $stmt->fetchColumn();
 
-    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE status = 'pending' AND follow_up_date = CURDATE()");
+    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE status IN ('pending', 'rescheduled') AND follow_up_date = CURDATE()");
     $todayFollowups = $stmt->fetchColumn();
 
-    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE status = 'pending' AND follow_up_date < CURDATE()");
+    $stmt = $pdo->query("SELECT COUNT(*) FROM follow_ups WHERE status IN ('pending', 'rescheduled') AND follow_up_date < CURDATE()");
     $overdueFollowups = $stmt->fetchColumn();
     
     // مواعيد اليوم بالتفصيل
@@ -78,7 +78,7 @@ try {
         SELECT f.*, p.name as patient_name, p.phone
         FROM follow_ups f
         JOIN patients p ON f.patient_id = p.id
-        WHERE f.status = 'pending' AND f.follow_up_date <= ?
+        WHERE f.status IN ('pending', 'rescheduled') AND f.follow_up_date <= ?
         ORDER BY f.follow_up_date ASC, f.priority DESC
         LIMIT 10
     ");
@@ -100,7 +100,7 @@ try {
         SELECT 'followup' as type, f.id, p.name as patient_name, f.follow_up_date as time, f.status
         FROM follow_ups f
         JOIN patients p ON f.patient_id = p.id
-        WHERE DATE(f.follow_up_date) = ? AND f.status = 'pending'
+        WHERE DATE(f.follow_up_date) = ? AND f.status IN ('pending', 'rescheduled')
         ORDER BY time DESC
         LIMIT 10
     ");
@@ -448,7 +448,7 @@ try {
 
                                         <p class="text-sm text-gray-600 mb-1">
                                             <i class="fas fa-comment text-gray-500 ml-1"></i>
-                                            <?= htmlspecialchars($followup['follow_up_reason']) ?>
+                                            <?= htmlspecialchars($followup['follow_up_reason'] ?? '') ?>
                                         </p>
 
                                         <?php if ($followup['phone']): ?>
