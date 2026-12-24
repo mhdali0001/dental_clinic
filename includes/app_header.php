@@ -245,29 +245,32 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
 </dialog>
 <?php endif; ?>
 
+<!-- هيرو الصفحة: العنوان والمسار وأزرار الصفحة -->
 <div class="edsm-page-head">
-    <div class="edsm-page-icon"><i class="<?= $pageIcon ?? 'fas fa-tooth' ?>"></i></div>
-    <div>
-        <h1><?= $pageTitleHtml ?? htmlspecialchars($pageTitle ?? '') /* $pageTitleHtml: عنوان منسّق جاهز (مُهرَّب مسبقاً) */ ?></h1>
-        <?php if (!empty($breadcrumbs)): ?>
-            <div class="edsm-crumbs">
-                <a href="<?= htmlspecialchars($appHomeUrl ?? '#') ?>">الرئيسية</a>
-                <?php foreach ($breadcrumbs as $crumb): ?>
-                    <i class="fas fa-chevron-left"></i>
-                    <?php if (isset($crumb['url'])): ?>
-                        <a href="<?= htmlspecialchars($crumb['url']) ?>"><?= htmlspecialchars($crumb['title']) ?></a>
-                    <?php else: ?>
-                        <span><?= htmlspecialchars($crumb['title']) ?></span>
-                    <?php endif; ?>
-                <?php endforeach; ?>
-            </div>
-        <?php elseif (!empty($pageSubtitle)): ?>
-            <p><?= htmlspecialchars($pageSubtitle) ?></p>
+    <div class="edsm-hero">
+        <div class="edsm-page-icon"><i class="<?= $pageIcon ?? 'fas fa-tooth' ?>"></i></div>
+        <div>
+            <h1><?= $pageTitleHtml ?? htmlspecialchars($pageTitle ?? '') /* $pageTitleHtml: عنوان منسّق جاهز (مُهرَّب مسبقاً) */ ?></h1>
+            <?php if (!empty($breadcrumbs)): ?>
+                <div class="edsm-crumbs">
+                    <a href="<?= htmlspecialchars($appHomeUrl ?? '#') ?>">الرئيسية</a>
+                    <?php foreach ($breadcrumbs as $crumb): ?>
+                        <i class="fas fa-chevron-left"></i>
+                        <?php if (isset($crumb['url'])): ?>
+                            <a href="<?= htmlspecialchars($crumb['url']) ?>"><?= htmlspecialchars($crumb['title']) ?></a>
+                        <?php else: ?>
+                            <span><?= htmlspecialchars($crumb['title']) ?></span>
+                        <?php endif; ?>
+                    <?php endforeach; ?>
+                </div>
+            <?php elseif (!empty($pageSubtitle)): ?>
+                <p><?= htmlspecialchars($pageSubtitle) ?></p>
+            <?php endif; ?>
+        </div>
+        <?php if (!empty($pageHeadActions)): /* HTML جاهز من الصفحة (مثل مربع البحث) */ ?>
+            <div class="edsm-page-head-actions"><?= $pageHeadActions ?></div>
         <?php endif; ?>
     </div>
-    <?php if (!empty($pageHeadActions)): /* HTML جاهز من الصفحة (مثل مربع البحث) */ ?>
-        <div class="edsm-page-head-actions"><?= $pageHeadActions ?></div>
-    <?php endif; ?>
 </div>
 
 <script>

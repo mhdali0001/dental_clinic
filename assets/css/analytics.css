@@ -1,0 +1,95 @@
+/* تحليلات الطبيب (doctor/analytics.php) */
+.an { --series: #2a78d6; --series-2: #eb6834; --line: var(--edsm-border, #e2ecf8); --ink: var(--edsm-text, #1f2937); --muted: var(--edsm-muted, #64748b); color: var(--ink); display: flex; flex-direction: column; gap: 16px; }
+.an-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--edsm-shadow, 0 4px 16px rgba(11, 94, 215, .07)); padding: 20px; min-width: 0; }
+.an-card > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 18px; }
+.an-card h2 { font-size: 1.05rem; font-weight: 800; }
+.an-card > header span { color: var(--muted); font-size: .8rem; }
+.an-empty { color: var(--muted); text-align: center; padding: 32px 0; }
+
+/* المؤشرات */
+.an-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.an-kpi { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.an-kpi p { color: var(--muted); font-size: .84rem; font-weight: 700; padding-inline-end: 44px; }
+.an-kpi strong { font-size: 1.7rem; font-weight: 800; line-height: 1.35; overflow-wrap: anywhere; }
+.an-kpi strong small { font-size: .85rem; color: var(--muted); }
+.an-kpi em { font-style: normal; font-size: .78rem; color: var(--muted); }
+.an-kpi em.is-up { color: #006300; font-weight: 700; }
+.an-kpi em.is-down { color: #b42318; font-weight: 700; }
+.an-icon { position: absolute; inset-inline-end: 16px; top: 16px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: #eaf2fc; color: var(--series); }
+
+/* الأعمدة */
+.an-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.an-chart { display: flex; gap: 8px; padding-top: 18px; }
+.an-axis { display: flex; flex-direction: column; justify-content: space-between; height: 200px; flex: none; min-width: 34px; font-size: .7rem; color: var(--muted); text-align: left; white-space: nowrap; }
+.an-axis span { line-height: 0; }
+.an-cols { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 2px; }
+.an-col { flex: 1 1 0; min-width: 0; position: relative; text-align: center; outline: 0; }
+.an-plot { display: flex; align-items: flex-end; justify-content: center; height: 200px; border-bottom: 1px solid #c3c2b7; background: linear-gradient(#e8eef6 0 0) top / 100% 1px no-repeat, linear-gradient(#e8eef6 0 0) center / 100% 1px no-repeat; }
+.an-bar { position: relative; height: var(--v); width: min(60%, 30px); background: var(--series); border-radius: 4px 4px 0 0; }
+.an-bar b { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 3px; font-size: .7rem; white-space: nowrap; }
+.an-bar b.is-extra { display: none; }
+.an-col > span { display: block; margin-top: 8px; font-size: .72rem; color: var(--muted); line-height: 1.4; }
+.an-col > span small { display: block; font-size: .65rem; }
+.an-col:hover .an-bar, .an-col:focus-visible .an-bar { filter: brightness(.82); }
+.an-col::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 5; width: max-content; max-width: 190px; padding: 6px 10px; border-radius: 8px; background: #0f2440; color: #fff; font-size: .74rem; line-height: 1.6; display: none; pointer-events: none; }
+.an-col:hover::after, .an-col:focus-visible::after { display: block; }
+.an-col:first-child::after { left: auto; right: 0; transform: none; }
+.an-col:last-child::after { left: 0; transform: none; }
+
+/* الأشرطة الأفقية */
+.an-hbars { display: flex; flex-direction: column; gap: 12px; }
+.an-hbars li > div { display: flex; justify-content: space-between; gap: 10px; font-size: .86rem; margin-bottom: 5px; }
+.an-hbars small { color: var(--muted); font-weight: 400; }
+.an-hbars li > i, .an-share > i { display: block; height: 8px; border-radius: 4px; background: #edf2f9; overflow: hidden; }
+.an-hbars li > i > i, .an-share > i > i { display: block; height: 100%; border-radius: 4px; background: var(--series); }
+.an-split { display: flex; gap: 2px; height: 12px; margin-top: 22px; border-radius: 6px; overflow: hidden; }
+.an-split i { flex-basis: 0; }
+.an .is-male { background: var(--series); }
+.an .is-female { background: var(--series-2); }
+.an-legend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 10px; font-size: .84rem; }
+.an-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.an-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.an-legend small { color: var(--muted); }
+
+/* الجداول */
+.an-scroll { overflow-x: auto; }
+.an table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.an th { text-align: right; padding: 10px 12px; background: #f5f9fe; color: var(--muted); font-size: .76rem; white-space: nowrap; }
+.an td { text-align: right; padding: 12px; border-top: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.an tbody tr:hover { background: #f8fbff; }
+.an-share { display: flex; align-items: center; gap: 8px; }
+.an-share > i { width: 90px; }
+.an-data { margin-top: 16px; }
+.an-data summary { cursor: pointer; color: var(--series); font-size: .82rem; font-weight: 700; }
+.an-data[open] summary { margin-bottom: 10px; }
+
+@media (max-width: 1023px) {
+    .an-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .an-two { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+    .an { padding-inline: 12px; gap: 12px; }
+    .an-card { padding: 14px 12px; }
+    .an-kpis, .an-two { gap: 12px; }
+    .an-kpi strong { font-size: 1.2rem; }
+    .an-kpi p { padding-inline-end: 34px; font-size: .76rem; }
+    .an-icon { width: 30px; height: 30px; inset-inline-end: 10px; top: 10px; }
+    .an-col > span { font-size: .6rem; white-space: nowrap; }
+
+    /* الأشهر: أشرطة أفقية، الأحدث أولاً، مع قيمة كل شهر */
+    .an-months { padding-top: 0; }
+    .an-months .an-axis { display: none; }
+    .an-months .an-cols { flex-direction: column-reverse; align-items: stretch; gap: 8px; }
+    .an-months .an-col { flex: none; display: flex; align-items: center; gap: 8px; }
+    .an-months .an-col > span { order: -1; flex: 0 0 78px; margin: 0; text-align: right; font-size: .74rem; }
+    .an-months .an-col > span small { display: none; }
+    .an-months .an-plot { flex: 1; min-width: 0; height: 20px; justify-content: flex-start; border: 0; background: none; padding-inline-end: 58px; }
+    .an-months .an-bar { width: var(--v); height: 14px; margin-block: auto; border-radius: 4px; }
+    .an-months .an-bar b, .an-months .an-bar b.is-extra { display: block; bottom: 50%; left: auto; right: 100%; transform: translateY(50%); margin: 0 6px 0 0; }
+    /* القيمة ظاهرة على الشريط نفسه */
+    .an-months .an-col::after { content: none; }
+
+    /* بطاقات جدول الأنواع أقصر */
+    .an table tbody tr { padding: 10px 12px !important; margin-bottom: 8px !important; }
+    .an table td { padding-block: 4px !important; }
+}

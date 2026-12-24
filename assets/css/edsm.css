@@ -330,35 +330,61 @@ input:focus, select:focus, textarea:focus { outline: none; }
 /* القائمة السفلية ولوحة «المزيد»: للموبايل والتابلت فقط، وتصميمهما في edsm-mobile.css */
 .edsm-tabbar, .edsm-sheet { display: none; }
 
-/* ---------- page heading ---------- */
-.edsm-page-head {
-    max-width: 80rem;
-    margin: 0 auto;
-    padding: 24px 1rem 0;
-    display: flex;
-    align-items: center;
-    gap: 14px;
-}
+/* ---------- page hero (includes/app_header.php) ---------- */
+.edsm-page-head { max-width: 80rem; margin: 0 auto; padding: 24px 1rem 0; }
 @media (min-width: 640px) { .edsm-page-head { padding-inline: 1.5rem; } }
 @media (min-width: 1024px) { .edsm-page-head { padding-inline: 2rem; } }
-.edsm-page-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: linear-gradient(135deg, var(--edsm-blue), var(--edsm-teal));
-    color: #fff;
-    font-size: 20px;
-    box-shadow: 0 8px 18px rgba(11, 94, 215, 0.25);
-    flex-shrink: 0;
+.edsm-hero {
+    position: relative; overflow: hidden; isolation: isolate;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 16px;
+    min-height: 118px; padding: 24px 28px; border-radius: 22px; color: #fff;
+    background:
+        radial-gradient(420px 220px at 6% 120%, rgba(20, 184, 166, 0.55), transparent 70%),
+        linear-gradient(125deg, #0B5ED7 -20%, #17456F 45%, #0C2E52);
+    box-shadow: 0 14px 32px rgba(12, 46, 82, 0.2);
 }
-.edsm-page-head h1 { font-size: 22px; font-weight: 800; line-height: 1.3; margin: 0; }
-.edsm-page-head p { color: var(--edsm-muted); font-size: 14px; margin: 2px 0 0; }
-.edsm-crumbs { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--edsm-muted); margin-top: 4px; }
-.edsm-crumbs a { color: var(--edsm-blue); }
+.edsm-hero::after { /* شعار العيادة كعلامة مائية */
+    content: ''; position: absolute; z-index: -1; left: 26%; bottom: -55px; width: 200px; height: 190px;
+    background: url('../img/edsm-icon-light.png') no-repeat center / contain; opacity: 0.07; pointer-events: none;
+}
+.edsm-page-icon {
+    width: 58px; height: 58px; border-radius: 17px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 23px; color: var(--edsm-teal-light);
+    background: rgba(255, 255, 255, 0.11); border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.edsm-page-icon + div { flex: 1 1 0; min-width: 0; }
+.edsm-hero h1 { color: #fff; font-size: 25px; font-weight: 800; line-height: 1.45; margin: 0; overflow-wrap: anywhere; }
+.edsm-hero p { color: #C4DAF0; font-size: 14px; margin: 3px 0 0; }
+.edsm-hero .edsm-title-meta { color: #B9D3EC; font-size: 0.68em; }
+.edsm-crumbs { display: flex; flex-wrap: wrap; gap: 7px; font-size: 13px; color: #C4DAF0; margin-top: 5px; }
+.edsm-crumbs a { color: #fff; font-weight: 700; }
+.edsm-crumbs a:hover { color: var(--edsm-teal-light); }
 .edsm-crumbs i { font-size: 10px; align-self: center; opacity: 0.6; }
+.edsm-hero .edsm-btn-ghost { background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.3); color: #fff; }
+.edsm-hero .edsm-btn-ghost:hover { background: #fff; color: #0F3D6B; }
+
+@media (max-width: 767px) {
+    .edsm-page-head { padding: 14px 14px 0; }
+    .edsm-hero { min-height: 0; padding: 16px; gap: 12px; border-radius: 18px; }
+    .edsm-hero::after { width: 130px; height: 124px; bottom: -38px; left: -12px; }
+    .edsm-page-icon { width: 44px; height: 44px; border-radius: 13px; font-size: 18px; }
+    .edsm-hero h1 { font-size: 19px; }
+    .edsm-hero p { font-size: 12.5px; }
+    .edsm-crumbs { font-size: 12.5px; gap: 5px; }
+    .edsm-hero .edsm-page-head-actions { flex: 1 0 100%; margin: 0; }
+}
+
+@media print {
+    .edsm-hero { min-height: 0; padding: 0 0 10px; color: #000; background: none; box-shadow: none; border-radius: 0; border-bottom: 2px solid #17456F; }
+    .edsm-hero::after, .edsm-page-icon { display: none; }
+    .edsm-hero h1, .edsm-hero p, .edsm-hero .edsm-title-meta, .edsm-crumbs, .edsm-crumbs a { color: #000; }
+}
+
+/* صفحات الإدارة تكرّر العنوان داخل المحتوى، والهيرو يعرضه */
+.max-w-7xl > .mb-8:first-child:has(> h1),
+.max-w-7xl > .mb-8:first-child > .flex > div:first-child:has(> h1),
+.max-w-7xl > .text-center.mb-12 { display: none; }
+.max-w-7xl > .mb-8:first-child > .flex:has(h1) { justify-content: flex-end; }
 
 /* ---------- cards & dashboard components ---------- */
 .edsm-card {
@@ -862,14 +888,11 @@ select.edsm-field {
     border: 1px solid #D5DEE9;
     border-radius: 10px;
     background: #fff;
+    color: var(--edsm-text, #0F2747); /* الهيرو لون نصه أبيض، والخانة ترثه */
     font-size: 14.5px;
     box-shadow: 0 2px 8px rgba(12, 53, 102, 0.04);
 }
 .edsm-head-search input:focus { outline: none; border-color: #0B7CF0; box-shadow: 0 0 0 3px rgba(11, 124, 240, 0.12); }
-@media (max-width: 767px) {
-    .edsm-page-head { flex-wrap: wrap; }
-    .edsm-page-head-actions { flex-basis: 100%; }
-}
 
 /* filter pills */
 .edsm-pills { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -1483,8 +1506,6 @@ a[href^="tel:"], .edsm-phone { direction: ltr; unicode-bidi: isolate; }
     .edsm-nav { border-radius: 0 0 22px 22px; }
     .edsm-nav-inner { height: 54px; }
     .edsm-nav a.edsm-nav-item { padding: 0 14px; font-size: 14px; gap: 8px; }
-    .edsm-page-head { padding-top: 18px; }
-    .edsm-page-head h1 { font-size: 19px; }
     .edsm-card { padding: 16px; }
     .edsm-stat { flex-direction: column-reverse; align-items: flex-start; gap: 8px; }
     .edsm-stat-icon { width: 42px; height: 42px; font-size: 18px; }

@@ -61,9 +61,9 @@ test('لوحة التحكم: الموعد يظهر مرة واحدة ولو له
   {
     env.q("UPDATE treatments SET created_at = CONCAT(CURDATE(), ' 14:05:00')");
     const h = await page('/doctor/analytics.php');
-    assert.match(h, /220,000\.00 ليرة/);
-    assert.match(h, /text-3xl font-bold">3</);
-    assert.ok(h.includes('["14:00"]'), 'ساعة العلاج');
+    assert.match(h, /<strong>220,000 <small>ل\.س/);
+    assert.match(h, /3 علاج · متوسط/);
+    assert.ok(h.includes('الساعة 14:00 — '), 'ساعة العلاج');
   }
 });
 

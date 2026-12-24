@@ -1,0 +1,8 @@
+/* طباعة صفحتَي nurse/patient_details.php و patient_balance_details.php: عمود واحد.
+   تخطيط الشبكة في patient-profile.css خاص بملف الطبيب (قسم سجل واحد)، وهنا أكثر من قسم فتتراكب */
+@media print {
+    body.pp-body .edsm-profile-grid.pp-flow { display: flex; flex-direction: column; gap: 9px; }
+    body.pp-body .pp-flow .pf-info { order: 1; }
+    body.pp-body .pp-flow .pf-medical { order: 2; }
+    body.pp-body .pp-flow .pf-record { order: 3; }
+}

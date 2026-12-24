@@ -1,0 +1,73 @@
+/* بطاقات «رصيد المرضى» (nurse/patient_balance.php) — بلغة بطاقات قائمة العلاجات */
+
+body .balance-card { --tone: #CBD5E1; position: relative; margin: 10px 12px; padding: 12px 16px 0; border: 1px solid #E4ECF5; border-radius: 14px; background: #fff; overflow: hidden; transition: box-shadow 0.2s ease, border-color 0.2s ease; }
+body .balance-card:hover { border-color: #BFD6F2; box-shadow: 0 8px 22px rgba(15, 39, 72, 0.08); }
+body .balance-card + .balance-card { border-top-width: 1px; }
+body .balance-card::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: 3px; background: var(--tone); }
+body .balance-card.is-due { --tone: #EF4444; }
+body .balance-card.is-clear { --tone: #10B981; }
+body .balance-card.is-credit { --tone: #3B82F6; }
+.balance-card ul, .balance-card dl, .balance-card dd, .balance-card h4 { margin: 0; padding: 0; }
+.balance-card ul { list-style: none; }
+
+.bc-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: center; }
+.bc-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.bc-who > div { min-width: 0; }
+.bc-avatar { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 800; color: #fff; background: linear-gradient(135deg, #0B5ED7, #14B8A6); }
+.bc-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.bc-name h4 { font-size: 15px; font-weight: 800; color: #0F2A4C; line-height: 1.45; overflow-wrap: anywhere; }
+.bc-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #EEF2F7; color: #64748B; white-space: nowrap; }
+.is-due .bc-badge { background: #FEE2E2; color: #B91C1C; }
+.is-clear .bc-badge { background: #DCFCE7; color: #15803D; }
+.is-credit .bc-badge { background: #DBEAFE; color: #1D4ED8; }
+.bc-meta { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 11.5px; color: #64748B; }
+.bc-meta i { margin-inline-end: 3px; color: #94A3B8; font-size: 10.5px; }
+.bc-meta a { color: #0F766E; font-weight: 700; }
+
+.bc-summary { padding: 7px 12px 8px; border-radius: 10px; background: #F7F9FD; border: 1px solid #E8EEF6; }
+.bc-money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bc-money > div { padding-inline: 12px; border-inline-start: 1px solid #E1E9F3; min-width: 0; }
+.bc-money > div:first-child { padding-inline-start: 0; border: 0; }
+.bc-money dt { font-size: 10.5px; font-weight: 700; color: #64748B; }
+.bc-money dd { font-size: 10.5px; font-weight: 700; color: #0F2A4C; white-space: nowrap; }
+.bc-money dd b { font-size: 14.5px; font-weight: 800; }
+.bc-money .is-paid dd { color: #15803D; }
+.is-due .bc-money .is-rest dd { color: #DC2626; }
+.is-credit .bc-money .is-rest dd { color: #1D4ED8; }
+.bc-bar { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 10.5px; font-weight: 700; color: #334155; }
+.bc-bar > div { flex: 1; height: 4px; border-radius: 999px; background: #E2E8F0; overflow: hidden; }
+.bc-bar i { display: block; height: 100%; border-radius: 999px; background: #10B981; }
+
+.bc-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 10px -16px 0; padding: 7px 16px; border-top: 1px solid #EEF2F7; background: #FBFCFE; }
+.bc-info { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 11.5px; color: #64748B; }
+.bc-info i { margin-inline-end: 3px; color: #94A3B8; }
+.bc-info b { color: #334155; }
+.bc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.bc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 3px 11px; border: 1px solid #DCE5F0; border-radius: 8px; background: #fff; color: #334155; font-size: 12px; font-weight: 700; transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
+.bc-btn i { font-size: 11px; }
+.bc-btn:hover { background: #EEF4FB; border-color: #BFD6F2; color: #0B5ED7; }
+.bc-btn.is-primary { background: #0B5ED7; border-color: #0B5ED7; color: #fff; }
+.bc-btn.is-primary:hover { background: #0A4FB4; color: #fff; }
+.bc-btn.is-green { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+.bc-btn.is-green:hover { background: #047857; border-color: #047857; color: #fff; }
+.bc-btn.is-amber { background: #FFFBEB; border-color: #FDE68A; color: #B45309; }
+.bc-btn.is-amber:hover { background: #B45309; border-color: #B45309; color: #fff; }
+
+@media screen and (max-width: 1023px) {
+    .bc-main { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+
+@media screen and (max-width: 767px) {
+    body .balance-card { margin: 8px; padding: 12px 12px 0; }
+    .bc-money > div { padding-inline: 8px; }
+    .bc-money dd b { font-size: 13px; }
+    .bc-foot { margin-inline: -12px; padding: 8px 12px; }
+    .bc-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+    .bc-btn { min-height: 40px; }
+}
+
+@media print {
+    body .balance-card { break-inside: avoid; box-shadow: none; }
+    .bc-actions { display: none; }
+    .bc-bar i, .bc-badge, .bc-avatar, .balance-card::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

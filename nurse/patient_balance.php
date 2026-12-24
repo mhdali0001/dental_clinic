@@ -229,6 +229,12 @@ if ($_POST && $action === 'add_payment') {
     }
 }
 
+// إضافة دفعة: شاشة مستقلة
+if ($action === 'add_payment') {
+    require __DIR__ . '/includes/add_payment.php';
+    exit;
+}
+
 // البحث والفلترة
 $search = trim($_GET['search'] ?? '');
 $filter = $_GET['filter'] ?? '';
@@ -403,12 +409,8 @@ try {
         html { scroll-padding-top: 8rem; }
         .fade-in { animation: fadeIn 0.5s ease-in; }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
-        .balance-card { transition: all 0.3s ease; }
-        .balance-card:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(0,0,0,0.1); }
-        .positive-balance { border-right: 4px solid #ef4444; }
-        .zero-balance { border-right: 4px solid #22c55e; }
-        .negative-balance { border-right: 4px solid #3b82f6; }
     </style>
+    <link href="../assets/css/balance-list.css?v=<?= filemtime(__DIR__ . '/../assets/css/balance-list.css') ?>" rel="stylesheet">
 </head>
 <body class="bg-gray-50">
 
@@ -668,132 +670,6 @@ try {
             </div>
         <?php endif; ?>
 
-        <!-- Add Payment Form -->
-        <?php if ($action === 'add_payment'): ?>
-            <?php
-            // الإلغاء يعيد إلى صفحة المريض، أو إلى قائمة الأرصدة إذا فُتح النموذج بدون مريض محدد
-            $add_cancel_url = (int)($_GET['patient_id'] ?? 0) ? patientAccountUrl($_GET['patient_id']) : '?';
-            ?>
-            <div class="bg-white rounded-lg shadow-lg p-8 mb-8 fade-in" id="addPayment" style="scroll-margin-top: 84px;">
-                <div class="flex justify-between items-center mb-6">
-                    <h3 class="text-2xl font-bold text-gray-800">
-                        <i class="fas fa-money-bill text-green-600 ml-2"></i>
-                        إضافة دفعة جديدة
-                    </h3>
-                    <a href="<?= htmlspecialchars($add_cancel_url) ?>" class="text-gray-400 hover:text-gray-600">
-                        <i class="fas fa-times text-2xl"></i>
-                    </a>
-                </div>
-                
-                <form method="POST" class="space-y-6">
-                    <input type="hidden" name="action" value="add_payment">
-                    
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <!-- Patient Selection -->
-                        <div class="md:col-span-2">
-                            <label for="paymentPatientSearch" class="block text-gray-700 font-semibold mb-2">المريض *</label>
-                            <select name="patient_id" id="paymentPatientSelect" required
-                                    class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                    onchange="loadPatientTreatments(this.value)">
-                                <option value="">اختر مريض...</option>
-                                <?php
-                                try {
-                                    $patients_stmt = $pdo->query("SELECT id, name, phone FROM patients WHERE status = 'active' ORDER BY name");
-                                    $patients_list = $patients_stmt->fetchAll(PDO::FETCH_ASSOC);
-                                    $selected_patient_id = $_GET['patient_id'] ?? '';
-                                    foreach ($patients_list as $patient): ?>
-                                        <option value="<?= $patient['id'] ?>"
-                                                data-name="<?= htmlspecialchars($patient['name']) ?>"
-                                                data-phone="<?= htmlspecialchars($patient['phone'] ?? '') ?>"
-                                                <?= $selected_patient_id == $patient['id'] ? 'selected' : '' ?>>
-                                            <?= htmlspecialchars($patient['name']) ?> - <?= $patient['phone'] ?>
-                                        </option>
-                                    <?php endforeach;
-                                } catch (PDOException $e) {
-                                    echo '<option value="">خطأ في تحميل المرضى</option>';
-                                }
-                                ?>
-                            </select>
-                        </div>
-                        
-                        <!-- Treatment Selection -->
-                        <div class="md:col-span-2">
-                            <label for="treatmentSelect" class="block text-gray-700 font-semibold mb-2">العلاج *</label>
-                            <select name="treatment_id" id="treatmentSelect" required
-                                    class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
-                                <option value="">اختر المريض أولاً</option>
-                            </select>
-                            <div id="noTreatments" hidden>
-                                <div class="mt-3 bg-yellow-50 border border-yellow-300 text-yellow-800 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
-                                    <span><i class="fas fa-exclamation-triangle ml-1"></i> لا يوجد علاج مسجل لهذا المريض، وكل دفعة يجب أن ترتبط بعلاج. سجّل العلاج أولاً ثم أضف الدفعة.</span>
-                                    <a href="../doctor/treatment_new.php" id="newTreatmentLink" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg text-sm transition">
-                                        <i class="fas fa-plus ml-1"></i> تسجيل علاج
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <!-- Amount -->
-                        <div>
-                            <label for="addAmount" class="block text-gray-700 font-semibold mb-2">المبلغ *</label>
-                            <input type="text" inputmode="decimal" name="amount" id="addAmount" data-money required autocomplete="off"
-                                   dir="ltr" style="text-align: right;"
-                                   class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                   placeholder="0">
-                        </div>
-                        
-                        <!-- Payment Method -->
-                        <div>
-                            <label class="block text-gray-700 font-semibold mb-2">طريقة الدفع *</label>
-                            <select name="payment_method" required 
-                                    class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
-                                <?php foreach ($payment_methods as $value => $label): ?>
-                                    <option value="<?= $value ?>" <?= $value === 'cash' ? 'selected' : '' ?>><?= $label ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                        
-                        <!-- Payment Date -->
-                        <div>
-                            <label for="addDate" class="block text-gray-700 font-semibold mb-2">تاريخ الدفعة *</label>
-                            <input type="date" name="payment_date" id="addDate" required min="2000-01-01" max="<?= $today ?>"
-                                   value="<?= htmlspecialchars(is_string($_POST['payment_date'] ?? null) ? $_POST['payment_date'] : $today) ?>"
-                                   class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
-                        </div>
-                        
-                        <!-- Receipt Number -->
-                        <div>
-                            <label class="block text-gray-700 font-semibold mb-2">رقم الإيصال</label>
-                            <input type="text" name="receipt_number"
-                                   class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                   placeholder="رقم الإيصال (اختياري)">
-                        </div>
-                    </div>
-                    
-                    <!-- Notes -->
-                    <div>
-                        <label class="block text-gray-700 font-semibold mb-2">ملاحظات</label>
-                        <textarea name="notes" rows="3"
-                                  class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                  placeholder="أي ملاحظات إضافية..."></textarea>
-                    </div>
-                    
-                    <!-- Submit Buttons -->
-                    <div class="flex space-x-4 space-x-reverse pt-4">
-                        <button type="submit" id="addPaymentSubmit"
-                                class="flex-1 bg-green-500 hover:bg-green-600 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center">
-                            <i class="fas fa-save ml-2"></i>
-                            إضافة الدفعة
-                        </button>
-                        <a href="<?= htmlspecialchars($add_cancel_url) ?>"
-                           class="flex-1 bg-gray-300 hover:bg-gray-400 text-gray-700 font-semibold py-3 px-4 rounded-lg transition duration-200 text-center">
-                            إلغاء
-                        </a>
-                    </div>
-                </form>
-            </div>
-        <?php endif; ?>
-
         <!-- Patients Balance List -->
         <div class="bg-white rounded-lg shadow-lg overflow-hidden fade-in" data-live-region="list">
             <div class="px-6 py-4 border-b border-gray-200">
@@ -824,130 +700,69 @@ try {
                 <?php else: ?>
                     <?php foreach ($patients_balance as $patient): ?>
                         <?php
-                        $remaining_balance = $patient['remaining_balance'];
-                        $card_class = '';
-                        if ($remaining_balance > 0) {
-                            $card_class = 'positive-balance';
-                        } elseif ($remaining_balance == 0 && $patient['total_cost'] > 0) {
-                            $card_class = 'zero-balance';
-                        } elseif ($remaining_balance < 0) {
-                            $card_class = 'negative-balance';
-                        }
+                        $remaining_balance = round($patient['remaining_balance'], 2);
+                        $cost = (float)$patient['total_cost'];
+                        $paid_percent = $cost > 0 ? (int)floor(max(0, min(100, $patient['total_paid'] / $cost * 100))) : 0;
+                        // [فئة البطاقة، نص الشارة، أيقونتها]
+                        [$state, $state_text, $state_icon] = $remaining_balance > 0 ? ['is-due', 'عليه مبلغ', 'fa-exclamation-circle']
+                            : ($remaining_balance < 0 ? ['is-credit', 'له رصيد زائد', 'fa-plus-circle']
+                            : ($cost > 0 ? ['is-clear', 'مسدد بالكامل', 'fa-check-circle'] : ['is-empty', 'لا توجد تكاليف', 'fa-minus-circle']));
                         ?>
-                        <div class="balance-card p-6 hover:bg-gray-50 <?= $card_class ?>">
-                            <div class="flex items-center justify-between">
-                                <div class="flex-1">
-                                    <div class="flex items-center mb-2">
-                                        <div class="bg-green-100 p-2 rounded-full ml-3">
-                                            <i class="fas fa-user text-green-600"></i>
+                        <article class="balance-card <?= $state ?>">
+                            <div class="bc-main">
+                                <div class="bc-who">
+                                    <span class="bc-avatar" aria-hidden="true"><?= htmlspecialchars(mb_substr(trim($patient['name']), 0, 1)) ?></span>
+                                    <div>
+                                        <div class="bc-name">
+                                            <h4 data-hl><?= htmlspecialchars($patient['name']) ?></h4>
+                                            <span class="bc-badge"><i class="fas <?= $state_icon ?>"></i> <?= $state_text ?></span>
                                         </div>
-                                        <div>
-                                            <h4 class="text-lg font-semibold text-gray-900" data-hl>
-                                                <?= htmlspecialchars($patient['name']) ?>
-                                            </h4>
-                                            <div class="flex items-center text-sm text-gray-600 mt-1">
-                                                <i class="fas fa-phone ml-1"></i>
-                                                <a href="tel:<?= $patient['phone'] ?>" class="text-green-600 hover:text-green-800 ml-4" data-hl>
-                                                    <?= $patient['phone'] ?>
-                                                </a>
-                                                <i class="fas fa-birthday-cake ml-1"></i>
-                                                <span class="ml-4"><?= $patient['age'] ?> سنة</span>
-                                                <i class="fas fa-<?= $patient['gender'] === 'male' ? 'mars' : 'venus' ?> ml-1"></i>
-                                                <span><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></span>
-                                            </div>
-                                        </div>
+                                        <ul class="bc-meta">
+                                            <?php if ($patient['phone']): ?>
+                                                <li><i class="fas fa-phone"></i> <a href="tel:<?= htmlspecialchars($patient['phone']) ?>" dir="ltr" data-hl><?= htmlspecialchars($patient['phone']) ?></a></li>
+                                            <?php endif; ?>
+                                            <?php if ($patient['age']): ?><li><?= (int)$patient['age'] ?> سنة</li><?php endif; ?>
+                                            <li><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></li>
+                                        </ul>
                                     </div>
-                                    
-                                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mt-4 text-sm">
-                                        <div class="text-gray-600">
-                                            <i class="fas fa-chart-line text-blue-500 ml-1"></i>
-                                            <strong>إجمالي التكلفة:</strong>
-                                            <span class="text-blue-600 font-semibold"><?= number_format($patient['total_cost'], 2) ?> ليرة سورية</span>
-                                        </div>
-                                        <div class="text-gray-600">
-                                            <i class="fas fa-money-bill-wave text-green-500 ml-1"></i>
-                                            <strong>المبلغ المدفوع:</strong>
-                                            <span class="text-green-600 font-semibold"><?= number_format($patient['total_paid'], 2) ?> ليرة سورية</span>
-                                        </div>
-                                        <div class="text-gray-600">
-                                            <i class="fas fa-balance-scale text-purple-500 ml-1"></i>
-                                            <strong>الرصيد المتبقي:</strong>
-                                            <span class="<?= $remaining_balance > 0 ? 'text-red-600' : ($remaining_balance < 0 ? 'text-blue-600' : 'text-green-600') ?> font-semibold">
-                                                <?= number_format($remaining_balance, 2) ?> ليرة سورية
-                                                <?php if ($remaining_balance > 0): ?>
-                                                    <i class="fas fa-exclamation-triangle text-red-500 mr-1"></i>
-                                                <?php elseif ($remaining_balance < 0): ?>
-                                                    <i class="fas fa-info-circle text-blue-500 mr-1"></i>
-                                                <?php else: ?>
-                                                    <i class="fas fa-check-circle text-green-500 mr-1"></i>
-                                                <?php endif; ?>
-                                            </span>
-                                        </div>
-                                        <div class="text-gray-600">
-                                            <i class="fas fa-file-medical text-orange-500 ml-1"></i>
-                                            <strong>عدد العلاجات:</strong>
-                                            <?= $patient['treatment_count'] ?>
-                                        </div>
-                                    </div>
-                                    
-                                    <?php if ($patient['last_payment_date']): ?>
-                                        <div class="mt-4 p-3 bg-blue-50 border-r-4 border-blue-300 rounded">
-                                            <p class="text-sm text-blue-800">
-                                                <i class="fas fa-calendar ml-1"></i>
-                                                <strong>آخر دفعة:</strong>
-                                                <?= date('d/m/Y', strtotime($patient['last_payment_date'])) ?>
-                                            </p>
-                                        </div>
-                                    <?php endif; ?>
-                                    
-                                    <?php if ($remaining_balance > 0): ?>
-                                        <div class="mt-4 p-3 bg-red-50 border-r-4 border-red-300 rounded">
-                                            <p class="text-sm text-red-800">
-                                                <i class="fas fa-exclamation-triangle ml-1"></i>
-                                                <strong>تنبيه:</strong>
-                                                يوجد مبلغ مستحق قدره <?= number_format($remaining_balance, 2) ?> ليرة سورية
-                                            </p>
-                                        </div>
-                                    <?php elseif ($remaining_balance < 0): ?>
-                                        <div class="mt-4 p-3 bg-blue-50 border-r-4 border-blue-300 rounded">
-                                            <p class="text-sm text-blue-800">
-                                                <i class="fas fa-info-circle ml-1"></i>
-                                                <strong>ملاحظة:</strong>
-                                                دفع المريض مبلغ إضافي قدره <?= number_format(abs($remaining_balance), 2) ?> ليرة سورية
-                                            </p>
-                                        </div>
-                                    <?php endif; ?>
                                 </div>
-                                
-                                <div class="flex flex-col space-y-2 mr-4">
-                                    <a href="patient_balance_details.php?id=<?= $patient['id'] ?>" 
-                                       class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center">
-                                        <i class="fas fa-eye ml-1"></i>
-                                        تفاصيل الرصيد
-                                    </a>
-                                    
-                                    <a href="?action=add_payment&patient_id=<?= $patient['id'] ?>"
-                                       class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center">
-                                        <i class="fas fa-plus ml-1"></i>
-                                        إضافة دفعة
-                                    </a>
-                                    
-                                    <a href="patient_details.php?id=<?= $patient['id'] ?>" 
-                                       class="bg-purple-500 hover:bg-purple-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center">
-                                        <i class="fas fa-user ml-1"></i>
-                                        ملف المريض
-                                    </a>
-                                    
-                                    <?php if ($remaining_balance > 0): ?>
-                                        <a href="tel:<?= $patient['phone'] ?>" 
-                                           class="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg text-sm transition flex items-center">
-                                            <i class="fas fa-phone ml-1"></i>
-                                            تذكير بالدفع
-                                        </a>
+
+                                <div class="bc-summary">
+                                    <dl class="bc-money">
+                                        <div><dt>إجمالي التكلفة</dt><dd><b class="edsm-num"><?= formatSyrianCurrency($cost) ?></b> ل.س</dd></div>
+                                        <div class="is-paid"><dt>المدفوع</dt><dd><b class="edsm-num"><?= formatSyrianCurrency($patient['total_paid']) ?></b> ل.س</dd></div>
+                                        <div class="is-rest"><dt><?= $remaining_balance < 0 ? 'الرصيد الزائد' : 'المتبقي' ?></dt><dd><b class="edsm-num"><?= formatSyrianCurrency(abs($remaining_balance)) ?></b> ل.س</dd></div>
+                                    </dl>
+                                    <?php if ($cost > 0): ?>
+                                        <div class="bc-bar">
+                                            <div role="progressbar" aria-label="نسبة السداد" aria-valuenow="<?= $paid_percent ?>" aria-valuemin="0" aria-valuemax="100"><i style="width: <?= $paid_percent ?>%"></i></div>
+                                            <span class="edsm-num"><?= $paid_percent ?>%</span>
+                                        </div>
                                     <?php endif; ?>
                                 </div>
                             </div>
-                        </div>
+
+                            <footer class="bc-foot">
+                                <ul class="bc-info">
+                                    <li><i class="fas fa-file-medical"></i> العلاجات: <b class="edsm-num"><?= (int)$patient['treatment_count'] ?></b></li>
+                                    <li><i class="far fa-calendar-alt"></i>
+                                        <?php if ($patient['last_payment_date']): ?>
+                                            آخر دفعة: <b class="edsm-num"><?= date('d/m/Y', strtotime($patient['last_payment_date'])) ?></b>
+                                        <?php else: ?>
+                                            لا توجد دفعات
+                                        <?php endif; ?>
+                                    </li>
+                                </ul>
+                                <div class="bc-actions">
+                                    <a href="patient_balance_details.php?id=<?= $patient['id'] ?>" class="bc-btn is-primary"><i class="fas fa-eye"></i> تفاصيل الرصيد</a>
+                                    <a href="?action=add_payment&amp;patient_id=<?= $patient['id'] ?>" class="bc-btn is-green"><i class="fas fa-plus"></i> إضافة دفعة</a>
+                                    <a href="patient_details.php?id=<?= $patient['id'] ?>" class="bc-btn"><i class="fas fa-user"></i> ملف المريض</a>
+                                    <?php if ($remaining_balance > 0 && $patient['phone']): ?>
+                                        <a href="tel:<?= htmlspecialchars($patient['phone']) ?>" class="bc-btn is-amber"><i class="fas fa-phone"></i> تذكير بالدفع</a>
+                                    <?php endif; ?>
+                                </div>
+                            </footer>
+                        </article>
                     <?php endforeach; ?>
                 <?php endif; ?>
             </div>
@@ -994,122 +809,8 @@ try {
     <script src="../assets/js/live-search.js?v=<?= filemtime(__DIR__ . '/../assets/js/live-search.js') ?>"></script>
     <script src="../assets/js/money-input.js?v=<?= filemtime(__DIR__ . '/../assets/js/money-input.js') ?>"></script>
     <script>
-        // Load patient treatments for payment form
-        const preselectedTreatmentId = <?= json_encode((string)($_GET['treatment_id'] ?? '')) ?>;
-
-        async function loadPatientTreatments(patientId) {
-            const treatmentSelect = document.getElementById('treatmentSelect');
-            
-            const noTreatments = document.getElementById('noTreatments');
-            const placeholder = text => `<option value="">${text}</option>`;
-
-            const submitBtn = document.getElementById('addPaymentSubmit');
-            const allowSubmit = allowed => {
-                submitBtn.disabled = !allowed;
-                submitBtn.classList.toggle('opacity-50', !allowed);
-                submitBtn.classList.toggle('cursor-not-allowed', !allowed);
-            };
-
-            noTreatments.hidden = true;
-            allowSubmit(true);
-            treatmentSelect.innerHTML = placeholder(patientId ? 'جارٍ تحميل العلاجات...' : 'اختر المريض أولاً');
-            // يُحدَّث قبل الخروج أيضاً، حتى يُتجاهل ردّ مريض أُلغي اختياره
-            loadPatientTreatments.latest = patientId;
-            if (!patientId) return;
-
-            try {
-                const response = await fetch(`../api/treatments.php?patient_id=${encodeURIComponent(patientId)}`);
-                const data = await response.json();
-                // تجاهل ردّ قديم إذا غُيّر المريض قبل وصوله
-                if (loadPatientTreatments.latest !== patientId) return;
-                if (!data.success) throw new Error(data.message);
-
-                const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-                const money = value => Math.round(value).toLocaleString('en-US');
-                let options = '';
-                const treatmentIds = [];
-                const unpaidIds = [];
-
-                (data.treatments || []).forEach(treatment => {
-                    const cost = parseFloat(treatment.cost || 0);
-                    const paid = parseFloat(treatment.total_paid || 0);
-                    const remaining = cost - paid;
-                    treatmentIds.push(String(treatment.id));
-                    if (remaining > 0) unpaidIds.push(String(treatment.id));
-
-                    const costText = cost > 0
-                        ? `التكلفة: ${money(cost)} ليرة سورية، المتبقي: ${money(remaining)} ليرة سورية`
-                        : 'التكلفة غير محددة';
-                    options += `<option value="${treatment.id}">
-                        ${escapeHtml(treatment.treatment_details || treatment.treatment_type)} - ${escapeHtml(treatment.treatment_date)} (${costText})
-                    </option>`;
-                });
-
-                if (!treatmentIds.length) {
-                    treatmentSelect.innerHTML = placeholder('لا يوجد علاج مسجل لهذا المريض');
-                    allowSubmit(false);
-                    document.getElementById('newTreatmentLink').href = `../doctor/treatment_new.php?patient_id=${encodeURIComponent(patientId)}`;
-                    noTreatments.hidden = false;
-                    return;
-                }
-                treatmentSelect.innerHTML = placeholder('اختر العلاج...') + options;
-
-                // العلاج المحدد في الرابط (زر "دفعة" من صفحات الطبيب)، أو العلاج الوحيد غير المسدَّد، أو العلاج الوحيد
-                if (treatmentIds.includes(preselectedTreatmentId)) {
-                    treatmentSelect.value = preselectedTreatmentId;
-                } else if (unpaidIds.length === 1) {
-                    treatmentSelect.value = unpaidIds[0];
-                } else if (treatmentIds.length === 1) {
-                    treatmentSelect.value = treatmentIds[0];
-                }
-
-            } catch (error) {
-                console.error('Error loading treatments:', error);
-                if (loadPatientTreatments.latest !== patientId) return;
-                treatmentSelect.innerHTML = placeholder('تعذّر تحميل العلاجات، أعد تحميل الصفحة');
-            }
-        }
-        
         // النموذج يقع أسفل البطاقات: الانتقال إليه مباشرة عند فتحه
-        (document.getElementById('addPayment') || document.getElementById('editPayment'))?.scrollIntoView({ block: 'start' });
-
-        // Form validation
-        const form = document.querySelector('form[method="POST"]');
-        form?.addEventListener('submit', function(e) {
-            const patientId = this.querySelector('[name="patient_id"]').value;
-            const amount = this.querySelector('input[name="amount"]').value;
-            const paymentMethod = this.querySelector('select[name="payment_method"]').value;
-
-            const treatmentId = this.querySelector('select[name="treatment_id"]').value;
-
-            if (!patientId || !treatmentId || !amount || !paymentMethod) {
-                e.preventDefault();
-                alert('يرجى ملء جميع الحقول المطلوبة');
-                return;
-            }
-            
-            if (!(MoneyInput.value(this.querySelector('input[name="amount"]')) > 0)) {
-                e.preventDefault();
-                alert('المبلغ يجب أن يكون أكبر من صفر');
-                return;
-            }
-        });
-        
-        // Patient search box over the patient select (payment form only)
-        const patientSelect = document.getElementById('paymentPatientSelect');
-        if (patientSelect) {
-            const patientSearch = PatientSearch.attach(patientSelect, {
-                inputId: 'paymentPatientSearch',
-                inputClass: 'w-full p-3 pr-10 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent'
-            });
-
-            // Load treatments if a patient is pre-selected, otherwise start typing right away
-            if (patientSelect.value) {
-                loadPatientTreatments(patientSelect.value);
-            } else {
-                patientSearch.input.focus();
-            }
-        }
+        document.getElementById('editPayment')?.scrollIntoView({ block: 'start' });
     </script>
 </body>
 </html>

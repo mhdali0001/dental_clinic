@@ -223,14 +223,6 @@ a, button, summary, label { touch-action: manipulation; }
    ========================================================================== */
 @media (max-width: 767px) {
 
-    /* ---------- عنوان الصفحة ---------- */
-    .edsm-page-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; padding: 16px 14px 0; }
-    .edsm-page-icon { width: 42px; height: 42px; border-radius: 13px; font-size: 17px; }
-    .edsm-page-head h1 { font-size: 19px; overflow-wrap: anywhere; }
-    .edsm-page-head p { font-size: 13px; }
-    .edsm-page-head-actions { grid-column: 1 / -1; margin: 0; }
-    .edsm-crumbs { font-size: 12.5px; gap: 5px; }
-
     /* ---------- المسافات والأحجام ---------- */
     .max-w-7xl.py-8, .max-w-6xl.py-8, .max-w-5xl.py-8, .max-w-4xl.py-8, .max-w-3xl.py-8 { padding: 14px 14px 20px; }
     .p-8, .p-6 { padding: 16px; }
@@ -355,13 +347,7 @@ a, button, summary, label { touch-action: manipulation; }
     .tx .savebar .btn { justify-content: center; padding: 9px 6px; font-size: .84rem; }
     .tx .savebar-in > :last-child:nth-child(even) { grid-column: 1 / -1; }
 
-    /* رأس تفاصيل العلاج */
-    .treatment-header .flex.flex-col.gap-3 { flex-direction: row; flex-wrap: wrap; gap: 8px; }
-    .treatment-header .flex.flex-col.gap-3 > * { flex: 1 1 40%; padding: 9px 10px; font-size: 14px; }
-
-    /* صفحات الإدارة: العنوان مكرر (الترويسة تعرضه) */
-    .max-w-7xl > .mb-8:first-child > h1, .max-w-7xl > .mb-8:first-child > h1 + p,
-    .max-w-7xl > .mb-8:first-child > .flex > div:first-child:has(> h1),
+    /* صفحات الإدارة: زر الإضافة بعرض الشاشة */
     .max-w-7xl > .text-center.mb-12 { display: none; }
     .max-w-7xl > .mb-8:first-child > .flex > button { width: 100%; }
 

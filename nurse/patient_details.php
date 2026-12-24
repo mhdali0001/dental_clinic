@@ -168,7 +168,26 @@ function getRegistrationDuration($registration_date) {
     }
 }
 ?>
+<?php
+$file_number = $patient ? str_pad($patient['id'], 6, '0', STR_PAD_LEFT) : '';
+$status_map = [
+    'scheduled' => ['مجدول', 'scheduled'],
+    'confirmed' => ['مؤكد', 'confirmed'],
+    'completed' => ['مكتمل', 'completed'],
+    'cancelled' => ['ملغي', 'cancelled'],
+    'no_show'   => ['لم يحضر', 'noshow'],
+];
+$priorities = ['emergency' => 'طارئ', 'urgent' => 'مستعجل', 'normal' => 'عادي'];
+$last_visit = !empty($appointment_stats['last_visit']) ? date('d/m/Y', strtotime($appointment_stats['last_visit'])) : null;
 
+if ($patient) {
+    $pageTitleHtml = 'ملف المريض: ' . htmlspecialchars($patient['name']) . ' <span class="edsm-title-meta">(رقم الملف: <span class="edsm-num">' . $file_number . '</span>)</span>';
+    $pageSubtitle = 'مسجل منذ ' . getRegistrationDuration($patient['registration_date']) . ' (' . date('d/m/Y', strtotime($patient['registration_date'])) . ')';
+    $pageHeadActions = '<button type="button" onclick="window.print()" class="pp-print no-print" title="طباعة الملف أو حفظه PDF (Ctrl+P)">'
+        . '<span class="pp-print-icon"><i class="fas fa-print"></i></span>'
+        . '<span><strong>طباعة الملف</strong><small>ورق A4 أو حفظ PDF</small></span></button>';
+}
+?>
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -177,603 +196,202 @@ function getRegistrationDuration($registration_date) {
     <title>تفاصيل المريض - عيادة الأسنان</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        .fade-in { animation: fadeIn 0.5s ease-in; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
-        .stat-card { transition: all 0.3s ease; }
-        .stat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(0,0,0,0.1); }
-        .medical-alert { background: linear-gradient(135deg, #fef2f2 0%, #fef7f7 100%); }
-        .patient-card { transition: all 0.3s ease; }
-        .patient-card:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(0,0,0,0.1); }
-    </style>
+    <link href="../assets/css/patient-profile.css?v=<?= filemtime(__DIR__ . '/../assets/css/patient-profile.css') ?>" rel="stylesheet">
+    <link href="../assets/css/patient-account-print.css?v=<?= filemtime(__DIR__ . '/../assets/css/patient-account-print.css') ?>" rel="stylesheet">
 </head>
-<body class="bg-gray-50">
+<body class="bg-gray-50 pp-body">
 
 <?php include 'includes/role_header.php'; ?>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        
-        <!-- Success/Error Messages -->
+    <div class="pp-page max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <?php if ($success_message): ?>
-            <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-6 fade-in">
-                <i class="fas fa-check-circle ml-1"></i>
-                <?= $success_message ?>
+            <div class="no-print bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded-lg mb-5">
+                <i class="fas fa-check-circle ml-1"></i> <?= htmlspecialchars($success_message) ?>
             </div>
         <?php endif; ?>
-
         <?php if ($error_message): ?>
-            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6 fade-in">
-                <i class="fas fa-exclamation-triangle ml-1"></i>
-                <?= $error_message ?>
+            <div class="no-print bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg mb-5">
+                <i class="fas fa-exclamation-triangle ml-1"></i> <?= htmlspecialchars($error_message) ?>
             </div>
         <?php endif; ?>
 
         <?php if (!$patient): ?>
-            <div class="bg-white rounded-lg shadow-lg p-16 text-center">
-                <i class="fas fa-user-times text-6xl text-gray-300 mb-6"></i>
-                <h3 class="text-2xl font-bold text-gray-900 mb-4">المريض غير موجود</h3>
-                <p class="text-gray-600 mb-8">لم يتم العثور على المريض المطلوب.</p>
-                <a href="patients.php" class="bg-green-500 hover:bg-green-600 text-white px-6 py-3 rounded-lg transition">
-                    العودة لقائمة المرضى
-                </a>
+            <div class="edsm-card edsm-empty">
+                <div class="edsm-empty-icon"><i class="fas fa-user-times"></i></div>
+                <p>لم يتم العثور على المريض المطلوب.</p>
+                <a href="patients.php" class="edsm-btn edsm-btn-lg">العودة لقائمة المرضى</a>
             </div>
         <?php else: ?>
 
-        <!-- Patient Header Card -->
-        <div class="bg-white rounded-lg shadow-lg p-8 mb-8 fade-in">
-            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between">
-                <div class="flex items-center mb-6 lg:mb-0">
-                    <div class="bg-gradient-to-r from-blue-500 to-purple-600 p-4 rounded-full">
-                        <i class="fas fa-user text-3xl text-white"></i>
-                    </div>
-                    <div class="mr-6">
-                        <h2 class="text-3xl font-bold text-gray-900"><?= htmlspecialchars($patient['name']) ?></h2>
-                        <div class="flex items-center text-lg text-gray-600 mt-2">
-                            <i class="fas fa-phone ml-2"></i>
-                            <a href="tel:<?= $patient['phone'] ?>" class="text-green-600 hover:text-green-800 ml-4">
-                                <?= $patient['phone'] ?>
-                            </a>
-                            <i class="fas fa-birthday-cake ml-2"></i>
-                            <span class="ml-4"><?= $patient['age'] ?> سنة</span>
-                            <i class="fas fa-<?= $patient['gender'] === 'male' ? 'mars' : 'venus' ?> ml-2 text-<?= $patient['gender'] === 'male' ? 'blue' : 'pink' ?>-500"></i>
-                            <span><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></span>
-                        </div>
-                        <div class="flex items-center text-sm text-gray-500 mt-2">
-                            <i class="fas fa-calendar-plus ml-1"></i>
-                            مسجل منذ <?= getRegistrationDuration($patient['registration_date']) ?> 
-                            (<?= date('d/m/Y', strtotime($patient['registration_date'])) ?>)
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Quick Actions -->
-                <div class="flex flex-col sm:flex-row gap-3">
-                    <a href="appointments.php?action=add&patient_id=<?= $patient['id'] ?>" 
-                       class="bg-green-500 hover:bg-green-600 text-white px-6 py-3 rounded-lg transition flex items-center justify-center">
-                        <i class="fas fa-calendar-plus ml-2"></i>
-                        حجز موعد
-                    </a>
-                    
-                    <?php if (!$current_waiting): ?>
-                        <a href="waiting_list.php?action=add&patient_id=<?= $patient['id'] ?>" 
-                           class="bg-yellow-500 hover:bg-yellow-600 text-white px-6 py-3 rounded-lg transition flex items-center justify-center">
-                            <i class="fas fa-clock ml-2"></i>
-                            إضافة للانتظار
-                        </a>
-                    <?php else: ?>
-                        <div class="bg-yellow-100 border border-yellow-300 text-yellow-800 px-6 py-3 rounded-lg flex items-center">
-                            <i class="fas fa-clock ml-2"></i>
-                            في قائمة الانتظار
-                        </div>
+        <?php $ppTitle = 'ملف المريض'; include 'includes/print_letterhead.php'; ?>
+
+        <div class="edsm-profile-grid pp-flow">
+            <div class="edsm-profile-side">
+                <section class="edsm-card edsm-pinfo pf-info">
+                    <div class="edsm-pinfo-avatar"><?= patientAvatarSvg($patient['gender']) ?></div>
+                    <h2 class="edsm-pinfo-name"><?= htmlspecialchars($patient['name']) ?></h2>
+                    <?php if ($patient['status'] !== 'active'): ?>
+                        <span class="edsm-tag edsm-tag-danger">ملف غير نشط</span>
                     <?php endif; ?>
-                    
-                    <a href="?action=edit&id=<?= $patient['id'] ?>" 
-                       class="bg-blue-500 hover:bg-blue-600 text-white px-6 py-3 rounded-lg transition flex items-center justify-center">
-                        <i class="fas fa-edit ml-2"></i>
-                        تعديل البيانات
-                    </a>
-                </div>
-            </div>
-        </div>
 
-        <!-- Statistics Cards -->
-        <div class="grid grid-cols-2 md:grid-cols-3 gap-6 mb-8 fade-in">
- 
+                    <dl class="edsm-pinfo-list">
+                        <div><dt>رقم الملف:</dt><dd class="edsm-num"><?= $file_number ?></dd></div>
+                        <div><dt>العمر:</dt><dd><?= $patient['age'] !== null && $patient['age'] !== '' ? (int)$patient['age'] . ' سنة' : '—' ?></dd></div>
+                        <div><dt>الجنس:</dt><dd><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></dd></div>
+                        <div><dt>فصيلة الدم:</dt><dd class="edsm-num"><?= $patient['blood_type'] ? htmlspecialchars($patient['blood_type']) : '—' ?></dd></div>
+                    </dl>
 
-            <div class="stat-card bg-white rounded-lg shadow-lg p-6 border-r-4 border-green-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">المواعيد المكتملة</p>
-                        <p class="text-3xl font-bold text-green-600"><?= $appointment_stats['completed_appointments'] ?></p>
-                    </div>
-                    <div class="bg-green-100 p-3 rounded-full">
-                        <i class="fas fa-check-circle text-green-600"></i>
-                    </div>
-                </div>
-            </div>
+                    <ul class="edsm-pinfo-contact">
+                        <li><i class="fas fa-phone-alt"></i><a href="tel:<?= htmlspecialchars($patient['phone']) ?>" class="edsm-num" dir="ltr"><?= htmlspecialchars($patient['phone']) ?></a></li>
+                        <?php if ($patient['email']): ?>
+                            <li><i class="fas fa-envelope"></i><a href="mailto:<?= htmlspecialchars($patient['email']) ?>" class="break-all"><?= htmlspecialchars($patient['email']) ?></a></li>
+                        <?php endif; ?>
+                        <?php if ($patient['address']): ?>
+                            <li><i class="fas fa-map-marker-alt"></i><span><?= htmlspecialchars($patient['address']) ?></span></li>
+                        <?php endif; ?>
+                        <?php if ($patient['emergency_contact']): ?>
+                            <li class="is-alert"><i class="fas fa-phone-volume"></i><span>طوارئ: <a href="tel:<?= htmlspecialchars($patient['emergency_contact']) ?>" class="edsm-num" dir="ltr"><?= htmlspecialchars($patient['emergency_contact']) ?></a></span></li>
+                        <?php endif; ?>
+                    </ul>
+                </section>
 
-            <div class="stat-card bg-white rounded-lg shadow-lg p-6 border-r-4 border-red-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">المواعيد الملغية</p>
-                        <p class="text-3xl font-bold text-red-600"><?= $appointment_stats['cancelled_appointments'] ?></p>
+                <div class="edsm-card pf-actions no-print">
+                    <div class="grid grid-cols-2 gap-3">
+                        <a href="appointments.php?action=add&amp;patient_id=<?= $patient['id'] ?>" class="edsm-btn edsm-btn-navy edsm-btn-lg"><i class="fas fa-calendar-plus"></i> حجز موعد</a>
+                        <a href="?action=edit&amp;id=<?= $patient['id'] ?>" class="edsm-btn edsm-btn-sky edsm-btn-lg"><i class="fas fa-user-edit"></i> تعديل البيانات</a>
                     </div>
-                    <div class="bg-red-100 p-3 rounded-full">
-                        <i class="fas fa-times-circle text-red-600"></i>
-                    </div>
-                </div>
-            </div>
-
-            <div class="stat-card bg-white rounded-lg shadow-lg p-6 border-r-4 border-purple-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">آخر زيارة</p>
-                        <p class="text-lg font-bold text-purple-600">
-                            <?= $appointment_stats['last_visit'] ? date('d/m/Y', strtotime($appointment_stats['last_visit'])) : 'لم يزر بعد' ?>
-                        </p>
-                    </div>
-                    <div class="bg-purple-100 p-3 rounded-full">
-                        <i class="fas fa-history text-purple-600"></i>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            <!-- Patient Information -->
-            <div class="lg:col-span-2">
-                <!-- Edit Form -->
-                <?php if ($action === 'edit'): ?>
-                    <div class="bg-white rounded-lg shadow-lg p-8 mb-8 fade-in">
-                        <div class="flex justify-between items-center mb-6">
-                            <h3 class="text-2xl font-bold text-gray-800">
-                                <i class="fas fa-edit text-blue-600 ml-2"></i>
-                                تعديل بيانات المريض
-                            </h3>
-                            <a href="?id=<?= $patient['id'] ?>" class="text-gray-400 hover:text-gray-600">
-                                <i class="fas fa-times text-2xl"></i>
-                            </a>
+                    <?php if ($current_waiting): ?>
+                        <div class="pp-waiting">
+                            <i class="fas fa-hourglass-half"></i>
+                            <div>
+                                <strong>في قائمة الانتظار</strong>
+                                <span>الأولوية: <?= htmlspecialchars($priorities[$current_waiting['priority']] ?? $current_waiting['priority']) ?> · الوصول <span class="edsm-num"><?= date('H:i', strtotime($current_waiting['arrival_time'])) ?></span></span>
+                            </div>
                         </div>
-                        
-                        <form method="POST" class="space-y-6">
+                    <?php else: ?>
+                        <a href="waiting_list.php?action=add&amp;patient_id=<?= $patient['id'] ?>" class="edsm-btn edsm-btn-pink edsm-btn-lg w-full mt-3"><i class="fas fa-clock"></i> إضافة للانتظار</a>
+                    <?php endif; ?>
+                </div>
+
+                <section class="edsm-card pf-next">
+                    <h3 class="edsm-card-title" style="margin-bottom: 14px;"><i class="fas fa-stream"></i> الخط الزمني</h3>
+                    <ol class="pp-timeline">
+                        <li><strong>تسجيل المريض</strong><span class="edsm-num"><?= date('d/m/Y', strtotime($patient['registration_date'])) ?></span></li>
+                        <?php if ($appointment_stats['first_visit'] && $appointment_stats['first_visit'] !== $appointment_stats['last_visit']): ?>
+                            <li><strong>أول موعد</strong><span class="edsm-num"><?= date('d/m/Y', strtotime($appointment_stats['first_visit'])) ?></span></li>
+                        <?php endif; ?>
+                        <?php if ($last_visit): ?>
+                            <li><strong>أحدث موعد</strong><span class="edsm-num"><?= $last_visit ?></span></li>
+                        <?php endif; ?>
+                        <?php if ($patient['updated_at'] && $patient['updated_at'] !== $patient['created_at']): ?>
+                            <li><strong>آخر تحديث للبيانات</strong><span class="edsm-num"><?= date('d/m/Y H:i', strtotime($patient['updated_at'])) ?></span></li>
+                        <?php endif; ?>
+                    </ol>
+                </section>
+            </div>
+
+            <div class="edsm-profile-main">
+                <?php if ($action === 'edit'): ?>
+                    <section class="edsm-card pf-edit no-print">
+                        <div class="edsm-card-head">
+                            <h3 class="edsm-card-title"><i class="fas fa-user-edit"></i> تعديل بيانات المريض</h3>
+                            <a href="?id=<?= $patient['id'] ?>" class="edsm-link text-sm"><i class="fas fa-times"></i> إغلاق</a>
+                        </div>
+                        <form method="POST">
                             <input type="hidden" name="action" value="update">
-                            
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div>
-                                    <label class="block text-gray-700 font-semibold mb-2">الاسم الكامل *</label>
-                                    <input type="text" name="name" value="<?= htmlspecialchars($form['name']) ?>" required 
-                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-                                </div>
-                                
-                                <div>
-                                    <label class="block text-gray-700 font-semibold mb-2">رقم الهاتف *</label>
-                                    <input type="tel" name="phone" value="<?= htmlspecialchars($form['phone']) ?>" required maxlength="25" inputmode="tel"
-                                           class="edsm-ltr w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-                                    <p class="edsm-hint">محلي 09xxxxxxxx، أو أجنبي مع رمز الدولة مثل <span class="edsm-phone">+49 151 23456789</span></p>
-                                </div>
-                                
-                                <div>
-                                    <label class="block text-gray-700 font-semibold mb-2">العمر *</label>
-                                    <input type="number" name="age" value="<?= htmlspecialchars((string)$form['age']) ?>" required min="1" max="150"
-                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-                                </div>
-                                
-                                <div>
-                                    <label class="block text-gray-700 font-semibold mb-2">الجنس *</label>
-                                    <select name="gender" required 
-                                            class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <label><span class="edsm-label">الاسم الكامل *</span>
+                                    <input type="text" name="name" value="<?= htmlspecialchars($form['name']) ?>" required class="edsm-field w-full"></label>
+                                <label><span class="edsm-label">رقم الهاتف *</span>
+                                    <input type="tel" name="phone" value="<?= htmlspecialchars($form['phone']) ?>" required maxlength="25" inputmode="tel" class="edsm-field edsm-ltr w-full">
+                                    <span class="edsm-hint block">محلي 09xxxxxxxx، أو أجنبي مع رمز الدولة مثل <span class="edsm-phone">+49 151 23456789</span></span></label>
+                                <label><span class="edsm-label">العمر *</span>
+                                    <input type="number" name="age" value="<?= htmlspecialchars((string)$form['age']) ?>" required min="1" max="150" class="edsm-field w-full"></label>
+                                <label><span class="edsm-label">الجنس *</span>
+                                    <select name="gender" required class="edsm-field w-full">
                                         <option value="male" <?= $form['gender'] === 'male' ? 'selected' : '' ?>>ذكر</option>
                                         <option value="female" <?= $form['gender'] === 'female' ? 'selected' : '' ?>>أنثى</option>
-                                    </select>
-                                </div>
-                                
-                                <div>
-                                    <label class="block text-gray-700 font-semibold mb-2">البريد الإلكتروني</label>
-                                    <input type="email" name="email" value="<?= htmlspecialchars($form['email'] ?? '') ?>" 
-                                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-                                </div>
-                                
-                                <div>
-                                    <label class="block text-gray-700 font-semibold mb-2">هاتف الطوارئ</label>
-                                    <input type="tel" name="emergency_contact" value="<?= htmlspecialchars($form['emergency_contact'] ?? '') ?>" maxlength="25" inputmode="tel"
-                                           class="edsm-ltr w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-                                </div>
-                                
-                                <div>
-                                    <label class="block text-gray-700 font-semibold mb-2">فصيلة الدم</label>
-                                    <select name="blood_type" 
-                                            class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    </select></label>
+                                <label><span class="edsm-label">البريد الإلكتروني</span>
+                                    <input type="email" name="email" value="<?= htmlspecialchars($form['email'] ?? '') ?>" class="edsm-field w-full"></label>
+                                <label><span class="edsm-label">هاتف الطوارئ</span>
+                                    <input type="tel" name="emergency_contact" value="<?= htmlspecialchars($form['emergency_contact'] ?? '') ?>" maxlength="25" inputmode="tel" class="edsm-field edsm-ltr w-full"></label>
+                                <label><span class="edsm-label">فصيلة الدم</span>
+                                    <select name="blood_type" class="edsm-field w-full">
                                         <option value="">غير محدد</option>
-                                        <option value="A+" <?= $form['blood_type'] === 'A+' ? 'selected' : '' ?>>A+</option>
-                                        <option value="A-" <?= $form['blood_type'] === 'A-' ? 'selected' : '' ?>>A-</option>
-                                        <option value="B+" <?= $form['blood_type'] === 'B+' ? 'selected' : '' ?>>B+</option>
-                                        <option value="B-" <?= $form['blood_type'] === 'B-' ? 'selected' : '' ?>>B-</option>
-                                        <option value="AB+" <?= $form['blood_type'] === 'AB+' ? 'selected' : '' ?>>AB+</option>
-                                        <option value="AB-" <?= $form['blood_type'] === 'AB-' ? 'selected' : '' ?>>AB-</option>
-                                        <option value="O+" <?= $form['blood_type'] === 'O+' ? 'selected' : '' ?>>O+</option>
-                                        <option value="O-" <?= $form['blood_type'] === 'O-' ? 'selected' : '' ?>>O-</option>
-                                    </select>
-                                </div>
+                                        <?php foreach (['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as $blood): ?>
+                                            <option value="<?= $blood ?>" <?= $form['blood_type'] === $blood ? 'selected' : '' ?>><?= $blood ?></option>
+                                        <?php endforeach; ?>
+                                    </select></label>
+                                <label class="md:col-span-2"><span class="edsm-label">العنوان</span>
+                                    <textarea name="address" rows="2" class="edsm-field pp-textarea w-full"><?= htmlspecialchars($form['address'] ?? '') ?></textarea></label>
+                                <label class="md:col-span-2"><span class="edsm-label">التاريخ المرضي</span>
+                                    <textarea name="medical_history" rows="3" class="edsm-field pp-textarea w-full" placeholder="الأمراض المزمنة، الأدوية، العمليات السابقة..."><?= htmlspecialchars($form['medical_history'] ?? '') ?></textarea></label>
+                                <label class="md:col-span-2"><span class="edsm-label">الحساسية</span>
+                                    <textarea name="allergies" rows="2" class="edsm-field pp-textarea w-full" placeholder="أي حساسية من أدوية أو مواد معينة..."><?= htmlspecialchars($form['allergies'] ?? '') ?></textarea></label>
                             </div>
-                            
-                            <div>
-                                <label class="block text-gray-700 font-semibold mb-2">العنوان</label>
-                                <textarea name="address" rows="2"
-                                          class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"><?= htmlspecialchars($form['address'] ?? '') ?></textarea>
-                            </div>
-                            
-                            <div>
-                                <label class="block text-gray-700 font-semibold mb-2">التاريخ المرضي</label>
-                                <textarea name="medical_history" rows="3"
-                                          class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                                          placeholder="الأمراض المزمنة، الأدوية، العمليات السابقة..."><?= htmlspecialchars($form['medical_history'] ?? '') ?></textarea>
-                            </div>
-                            
-                            <div>
-                                <label class="block text-gray-700 font-semibold mb-2">الحساسية</label>
-                                <textarea name="allergies" rows="2"
-                                          class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                                          placeholder="أي حساسية من أدوية أو مواد معينة..."><?= htmlspecialchars($form['allergies'] ?? '') ?></textarea>
-                            </div>
-                            
-                            <div class="flex space-x-4 space-x-reverse pt-4">
-                                <button type="submit" 
-                                        class="flex-1 bg-blue-500 hover:bg-blue-600 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center">
-                                    <i class="fas fa-save ml-2"></i>
-                                    حفظ التغييرات
-                                </button>
-                                <a href="?id=<?= $patient['id'] ?>" 
-                                   class="flex-1 bg-gray-300 hover:bg-gray-400 text-gray-700 font-semibold py-3 px-4 rounded-lg transition duration-200 text-center">
-                                    إلغاء
-                                </a>
+                            <div class="flex flex-wrap gap-3 mt-5">
+                                <button type="submit" class="edsm-btn edsm-btn-navy edsm-btn-lg"><i class="fas fa-save"></i> حفظ التغييرات</button>
+                                <a href="?id=<?= $patient['id'] ?>" class="edsm-btn edsm-btn-ghost edsm-btn-lg">إلغاء</a>
                             </div>
                         </form>
-                    </div>
+                    </section>
                 <?php endif; ?>
 
-                <!-- Patient Details -->
-                <div class="bg-white rounded-lg shadow-lg p-8 mb-8 fade-in">
-                    <h3 class="text-2xl font-bold text-gray-800 mb-6">
-                        <i class="fas fa-user-circle text-blue-600 ml-2"></i>
-                        المعلومات الشخصية
-                    </h3>
-                    
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div class="space-y-4">
-                            <div class="flex items-center p-4 bg-gray-50 rounded-lg">
-                                <i class="fas fa-user text-gray-500 ml-3"></i>
-                                <div>
-                                    <p class="text-sm text-gray-600">الاسم الكامل</p>
-                                    <p class="font-semibold text-gray-900"><?= htmlspecialchars($patient['name']) ?></p>
-                                </div>
-                            </div>
-                            
-                            <div class="flex items-center p-4 bg-gray-50 rounded-lg">
-                                <i class="fas fa-phone text-gray-500 ml-3"></i>
-                                <div>
-                                    <p class="text-sm text-gray-600">رقم الهاتف</p>
-                                    <p class="font-semibold text-gray-900">
-                                        <a href="tel:<?= $patient['phone'] ?>" class="text-green-600 hover:text-green-800">
-                                            <?= $patient['phone'] ?>
-                                        </a>
-                                    </p>
-                                </div>
-                            </div>
-                            
-                            <div class="flex items-center p-4 bg-gray-50 rounded-lg">
-                                <i class="fas fa-birthday-cake text-gray-500 ml-3"></i>
-                                <div>
-                                    <p class="text-sm text-gray-600">العمر</p>
-                                    <p class="font-semibold text-gray-900"><?= $patient['age'] ?> سنة</p>
-                                </div>
-                            </div>
-                            
-                            <div class="flex items-center p-4 bg-gray-50 rounded-lg">
-                                <i class="fas fa-<?= $patient['gender'] === 'male' ? 'mars' : 'venus' ?> text-gray-500 ml-3"></i>
-                                <div>
-                                    <p class="text-sm text-gray-600">الجنس</p>
-                                    <p class="font-semibold text-gray-900"><?= $patient['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></p>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div class="space-y-4">
- 
-                            
-                            <?php if ($patient['emergency_contact']): ?>
-                                <div class="flex items-center p-4 bg-gray-50 rounded-lg">
-                                    <i class="fas fa-phone-alt text-gray-500 ml-3"></i>
-                                    <div>
-                                        <p class="text-sm text-gray-600">هاتف الطوارئ</p>
-                                        <p class="font-semibold text-gray-900">
-                                            <a href="tel:<?= $patient['emergency_contact'] ?>" class="text-red-600 hover:text-red-800">
-                                                <?= $patient['emergency_contact'] ?>
-                                            </a>
-                                        </p>
-                                    </div>
-                                </div>
-                            <?php endif; ?>
-                            
-  
-                            
-                            <div class="flex items-center p-4 bg-gray-50 rounded-lg">
-                                <i class="fas fa-calendar-plus text-gray-500 ml-3"></i>
-                                <div>
-                                    <p class="text-sm text-gray-600">تاريخ التسجيل</p>
-                                    <p class="font-semibold text-gray-900"><?= date('d/m/Y', strtotime($patient['registration_date'])) ?></p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <?php if ($patient['address']): ?>
-                        <div class="mt-6 p-4 bg-gray-50 rounded-lg">
-                            <div class="flex items-start">
-                                <i class="fas fa-map-marker-alt text-gray-500 mt-1 ml-3"></i>
-                                <div>
-                                    <p class="text-sm text-gray-600">العنوان</p>
-                                    <p class="font-semibold text-gray-900"><?= htmlspecialchars($patient['address']) ?></p>
-                                </div>
-                            </div>
-                        </div>
-                    <?php endif; ?>
+                <div class="pp-stats pf-stats no-print">
+                    <div><i class="fas fa-check-circle is-green"></i><span>المواعيد المكتملة</span><strong class="edsm-num"><?= (int)$appointment_stats['completed_appointments'] ?></strong></div>
+                    <div><i class="fas fa-times-circle is-red"></i><span>المواعيد الملغاة</span><strong class="edsm-num"><?= (int)$appointment_stats['cancelled_appointments'] ?></strong></div>
+                    <div><i class="fas fa-history"></i><span>أحدث موعد</span><strong class="edsm-num"><?= $last_visit ?? '—' ?></strong></div>
                 </div>
 
-                <!-- Medical Information -->
-                <?php if ($patient['medical_history'] || $patient['allergies']): ?>
-                    <div class="medical-alert rounded-lg shadow-lg p-8 mb-8 fade-in border-r-4 border-red-400">
-                        <h3 class="text-2xl font-bold text-red-800 mb-6">
-                            <i class="fas fa-exclamation-triangle text-red-600 ml-2"></i>
-                            المعلومات الطبية المهمة
-                        </h3>
-                        
-                        <?php if ($patient['medical_history']): ?>
-                            <div class="mb-6 p-4 bg-white border border-red-200 rounded-lg">
-                                <h4 class="font-semibold text-red-800 mb-3 flex items-center">
-                                    <i class="fas fa-file-medical text-red-600 ml-2"></i>
-                                    التاريخ المرضي
-                                </h4>
-                                <p class="text-gray-800 leading-relaxed"><?= nl2br(htmlspecialchars($patient['medical_history'])) ?></p>
-                            </div>
-                        <?php endif; ?>
-                        
- 
-                        
-                        <div class="mt-4 p-3 bg-yellow-100 border border-yellow-300 rounded-lg">
-                            <p class="text-sm text-yellow-800">
-                                <i class="fas fa-info-circle ml-1"></i>
-                                <strong>تنبيه:</strong> يرجى مراجعة هذه المعلومات قبل أي إجراء طبي.
-                            </p>
+                <section class="edsm-card pf-medical">
+                    <h3 class="edsm-card-title" style="margin-bottom: 14px;"><i class="fas fa-file-medical"></i> التاريخ الطبي والحساسية</h3>
+                    <dl class="edsm-med-list">
+                        <div class="<?= $patient['allergies'] ? 'is-alert' : '' ?>">
+                            <dt>الحساسية:</dt>
+                            <dd><?= $patient['allergies'] ? nl2br(htmlspecialchars($patient['allergies'])) : 'لا توجد' ?></dd>
                         </div>
-                    </div>
-                <?php endif; ?>
+                        <div class="<?= $patient['medical_history'] ? 'is-alert' : '' ?>">
+                            <dt>الأمراض المزمنة والتاريخ المرضي:</dt>
+                            <dd><?= $patient['medical_history'] ? nl2br(htmlspecialchars($patient['medical_history'])) : 'لا يوجد' ?></dd>
+                        </div>
+                    </dl>
+                </section>
 
-                <!-- Appointments History -->
-                <div class="bg-white rounded-lg shadow-lg p-8 fade-in">
-                    <div class="flex justify-between items-center mb-6">
-                        <h3 class="text-2xl font-bold text-gray-800">
-                            <i class="fas fa-history text-purple-600 ml-2"></i>
-                            الخدمات المنجزة
-                        </h3>
- 
+                <section class="edsm-card pf-record">
+                    <div class="edsm-card-head" style="margin-bottom: 12px;">
+                        <h3 class="edsm-card-title"><i class="far fa-calendar-alt"></i> سجل المواعيد</h3>
+                        <a href="appointments.php?action=add&amp;patient_id=<?= $patient['id'] ?>" class="edsm-link text-sm no-print"><i class="fas fa-plus text-xs"></i> موعد جديد</a>
                     </div>
-                    
                     <?php if (empty($appointments)): ?>
-                        <div class="text-center py-12">
-                            <i class="fas fa-calendar-times text-6xl text-gray-300 mb-4"></i>
-                            <h4 class="text-lg font-medium text-gray-900 mb-2">لا توجد مواعيد سابقة</h4>
-                            <p class="text-gray-600 mb-6">لم يحجز هذا المريض أي مواعيد بعد.</p>
-                            <a href="appointments.php?action=add&patient_id=<?= $patient['id'] ?>" 
-                               class="bg-green-500 hover:bg-green-600 text-white px-6 py-3 rounded-lg transition">
-                                <i class="fas fa-calendar-plus ml-1"></i>
-                                حجز أول موعد
-                            </a>
+                        <div class="edsm-empty">
+                            <div class="edsm-empty-icon"><i class="far fa-calendar"></i></div>
+                            <p>لم يحجز هذا المريض أي مواعيد بعد</p>
                         </div>
                     <?php else: ?>
-                        <div class="space-y-4 max-h-96 overflow-y-auto">
-                            <?php foreach ($appointments as $appointment): ?>
-                                <?php
-                                $status_classes = [
-                                    'scheduled' => 'bg-yellow-100 text-yellow-800 border-yellow-200',
-                                    'confirmed' => 'bg-blue-100 text-blue-800 border-blue-200',
-                                    'completed' => 'bg-green-100 text-green-800 border-green-200',
-                                    'cancelled' => 'bg-red-100 text-red-800 border-red-200'
-                                ];
-                                $status_texts = [
-                                    'scheduled' => 'مجدول',
-                                    'confirmed' => 'مؤكد',
-                                    'completed' => 'مكتمل',
-                                    'cancelled' => 'ملغي'
-                                ];
-                                $status_icons = [
-                                    'scheduled' => 'clock',
-                                    'confirmed' => 'check',
-                                    'completed' => 'check-circle',
-                                    'cancelled' => 'times-circle'
-                                ];
-                                ?>
-                                <div class="border rounded-lg p-4 hover:shadow-md transition status-<?= $appointment['status'] ?>">
-                                    <div class="flex justify-between items-start mb-3">
-                                        <div class="flex-1">
-                                            <div class="flex items-center mb-2">
-                                                <i class="fas fa-tooth text-blue-500 ml-2"></i>
-                                                <h5 class="font-semibold text-gray-800"><?= htmlspecialchars($appointment['treatment_type']) ?></h5>
-                                            </div>
-                                            <div class="flex items-center text-sm text-gray-600 space-x-4 space-x-reverse">
-                                                <span class="flex items-center">
-                                                    <i class="fas fa-calendar text-gray-500 ml-1"></i>
-                                                    <?= $appointment['formatted_date'] ?>
-                                                </span>
-                                                <span class="flex items-center">
-                                                    <i class="fas fa-clock text-gray-500 ml-1"></i>
-                                                    <?= date('h:i A', strtotime($appointment['appointment_time'])) ?>
-                                                </span>
-                                                <span class="flex items-center">
-                                                    <i class="fas fa-hourglass-half text-gray-500 ml-1"></i>
-                                                    <?= $appointment['estimated_duration'] ?> دقيقة
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <span class="<?= $status_classes[$appointment['status']] ?? 'bg-gray-100 text-gray-800 border-gray-200' ?> border px-3 py-1 rounded-full text-xs font-medium flex items-center">
-                                                <i class="fas fa-<?= $status_icons[$appointment['status']] ?? 'question' ?> ml-1"></i>
-                                                <?= $status_texts[$appointment['status']] ?? $appointment['status'] ?>
-                                            </span>
-                                        </div>
-                                    </div>
-                                    
-                                    <?php if ($appointment['notes']): ?>
-                                        <div class="bg-blue-50 border-r-4 border-blue-300 p-3 mt-3 rounded">
-                                            <p class="text-sm text-blue-800">
-                                                <i class="fas fa-sticky-note ml-1"></i>
-                                                <strong>ملاحظات:</strong> <?= htmlspecialchars($appointment['notes']) ?>
-                                            </p>
-                                        </div>
-                                    <?php endif; ?>
-                                </div>
-                            <?php endforeach; ?>
+                        <div class="edsm-table-wrap">
+                            <table class="edsm-table">
+                                <thead><tr><th>التاريخ</th><th>الوقت</th><th>الإجراء</th><th>المدة</th><th>الحالة</th><th>ملاحظات</th></tr></thead>
+                                <tbody>
+                                    <?php foreach ($appointments as $appointment): ?>
+                                        <?php [$status_label, $status_class] = $status_map[$appointment['status']] ?? [$appointment['status'], 'scheduled']; ?>
+                                        <tr>
+                                            <td class="edsm-num whitespace-nowrap"><?= htmlspecialchars($appointment['formatted_date']) ?></td>
+                                            <td class="edsm-num font-bold"><?= date('H:i', strtotime($appointment['appointment_time'])) ?></td>
+                                            <td class="font-bold text-gray-800"><?= htmlspecialchars($appointment['treatment_type']) ?></td>
+                                            <td class="whitespace-nowrap"><?= (int)$appointment['estimated_duration'] ?> دقيقة</td>
+                                            <td><span class="edsm-status edsm-status-<?= $status_class ?>"><?= htmlspecialchars($status_label) ?></span></td>
+                                            <td class="text-sm text-gray-600"><?= $appointment['notes'] ? htmlspecialchars($appointment['notes']) : '—' ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
                         </div>
-                        
                         <?php if (count($appointments) >= 20): ?>
-                            <div class="mt-4 text-center">
-                                <p class="text-sm text-gray-600">عرض آخر 20 موعد فقط</p>
-                            </div>
+                            <p class="text-sm text-gray-500 text-center mt-3">تُعرض آخر 20 موعداً فقط</p>
                         <?php endif; ?>
                     <?php endif; ?>
-                </div>
-            </div>
-
-            <!-- Sidebar -->
-            <div class="space-y-8">
-                <!-- Current Status -->
-                <div class="bg-white rounded-lg shadow-lg p-6 fade-in">
-                    <h4 class="text-lg font-bold text-gray-800 mb-4">
-                        <i class="fas fa-info-circle text-blue-600 ml-2"></i>
-                        الحالة الحالية
-                    </h4>
-                    
-                    <div class="space-y-4">
-                        <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                            <span class="text-sm text-gray-600">حالة المريض</span>
-                            <span class="bg-green-100 text-green-800 px-2 py-1 rounded-full text-xs font-medium">
-                                <?= $patient['status'] === 'active' ? 'نشط' : 'غير نشط' ?>
-                            </span>
-                        </div>
-                        
-                        <?php if ($current_waiting): ?>
-                            <div class="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                                <div class="flex items-center mb-2">
-                                    <i class="fas fa-clock text-yellow-600 ml-2"></i>
-                                    <span class="font-semibold text-yellow-800">في قائمة الانتظار</span>
-                                </div>
-                                <p class="text-sm text-yellow-700">
-                                    الأولوية: 
-                                    <?php
-                                    $priorities = ['emergency' => 'طارئ', 'urgent' => 'مستعجل', 'normal' => 'عادي'];
-                                    echo $priorities[$current_waiting['priority']] ?? $current_waiting['priority'];
-                                    ?>
-                                </p>
-                                <p class="text-xs text-yellow-600 mt-1">
-                                    وقت الوصول: <?= date('H:i', strtotime($current_waiting['arrival_time'])) ?>
-                                </p>
-                            </div>
-                        <?php endif; ?>
-                        
-                        <?php if ($appointment_stats['last_visit']): ?>
-                            <div class="p-3 bg-blue-50 border border-blue-200 rounded-lg">
-                                <div class="flex items-center mb-1">
-                                    <i class="fas fa-calendar-check text-blue-600 ml-2"></i>
-                                    <span class="font-semibold text-blue-800">آخر زيارة</span>
-                                </div>
-                                <p class="text-sm text-blue-700">
-                                    <?= date('d/m/Y', strtotime($appointment_stats['last_visit'])) ?>
-                                    <?php
-                                    $days_since = floor((time() - strtotime($appointment_stats['last_visit'])) / (60 * 60 * 24));
-                                    if ($days_since == 0) {
-                                        echo ' (اليوم)';
-                                    } elseif ($days_since == 1) {
-                                        echo ' (أمس)';
-                                    } elseif ($days_since < 30) {
-                                        echo " (منذ $days_since يوم)";
-                                    } elseif ($days_since < 365) {
-                                        $months = floor($days_since / 30);
-                                        echo " (منذ $months شهر)";
-                                    } else {
-                                        $years = floor($days_since / 365);
-                                        echo " (منذ $years سنة)";
-                                    }
-                                    ?>
-                                </p>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
-
-                
-
-                <!-- Patient Timeline -->
-                <div class="bg-white rounded-lg shadow-lg p-6 fade-in">
-                    <h4 class="text-lg font-bold text-gray-800 mb-4">
-                        <i class="fas fa-timeline text-indigo-600 ml-2"></i>
-                        الخط الزمني
-                    </h4>
-                    
-                    <div class="space-y-4">
-                        <div class="flex items-start">
-                            <div class="bg-green-100 p-2 rounded-full ml-3 mt-1">
-                                <i class="fas fa-user-plus text-green-600 text-sm"></i>
-                            </div>
-                            <div>
-                                <p class="font-semibold text-gray-800">تسجيل المريض</p>
-                                <p class="text-sm text-gray-600">
-                                    <?= date('d/m/Y', strtotime($patient['registration_date'])) ?>
-                                </p>
-                            </div>
-                        </div>
-                        
-                        <?php if ($appointment_stats['first_visit'] && $appointment_stats['first_visit'] !== $appointment_stats['last_visit']): ?>
-                            <div class="flex items-start">
-                                <div class="bg-blue-100 p-2 rounded-full ml-3 mt-1">
-                                    <i class="fas fa-calendar-check text-blue-600 text-sm"></i>
-                                </div>
-                                <div>
-                                    <p class="font-semibold text-gray-800">أول زيارة</p>
-                                    <p class="text-sm text-gray-600">
-                                        <?= date('d/m/Y', strtotime($appointment_stats['first_visit'])) ?>
-                                    </p>
-                                </div>
-                            </div>
-                        <?php endif; ?>
-                        
-                        <?php if ($appointment_stats['last_visit']): ?>
-                            <div class="flex items-start">
-                                <div class="bg-purple-100 p-2 rounded-full ml-3 mt-1">
-                                    <i class="fas fa-calendar text-purple-600 text-sm"></i>
-                                </div>
-                                <div>
-                                    <p class="font-semibold text-gray-800">آخر زيارة</p>
-                                    <p class="text-sm text-gray-600">
-                                        <?= date('d/m/Y', strtotime($appointment_stats['last_visit'])) ?>
-                                    </p>
-                                </div>
-                            </div>
-                        <?php endif; ?>
-                        
-                        <?php if ($patient['updated_at'] && $patient['updated_at'] !== $patient['created_at']): ?>
-                            <div class="flex items-start">
-                                <div class="bg-yellow-100 p-2 rounded-full ml-3 mt-1">
-                                    <i class="fas fa-edit text-yellow-600 text-sm"></i>
-                                </div>
-                                <div>
-                                    <p class="font-semibold text-gray-800">آخر تحديث</p>
-                                    <p class="text-sm text-gray-600">
-                                        <?= date('d/m/Y H:i', strtotime($patient['updated_at'])) ?>
-                                    </p>
-                                </div>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
+                </section>
             </div>
         </div>
 
@@ -836,21 +454,6 @@ function getRegistrationDuration($registration_date) {
                 if (target) {
                     target.scrollIntoView({ behavior: 'smooth' });
                 }
-            });
-        });
-        
-        // Print functionality
-        window.addEventListener('beforeprint', function() {
-            // Hide navigation and action buttons when printing
-            document.querySelectorAll('nav, .no-print').forEach(el => {
-                el.style.display = 'none';
-            });
-        });
-        
-        window.addEventListener('afterprint', function() {
-            // Show navigation and action buttons after printing
-            document.querySelectorAll('nav, .no-print').forEach(el => {
-                el.style.display = '';
             });
         });
     </script>

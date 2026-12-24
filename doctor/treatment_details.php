@@ -149,8 +149,52 @@ $pageTitle = 'تفاصيل العلاج';
 $pageIcon = 'fas fa-file-medical-alt';
 $pageSubtitle = 'معلومات مفصلة عن العلاج';
 $currentPage = 'treatments';
-?>
 
+// ---------- تجهيز بيانات العرض ----------
+$money = fn($v) => number_format((float)$v, round((float)$v, 2) == round((float)$v) ? 0 : 2);
+$date = fn($v) => date('d/m/Y', strtotime($v));
+
+$statuses = ['completed' => 'مكتمل', 'in_progress' => 'قيد التنفيذ', 'scheduled' => 'مجدول', 'cancelled' => 'ملغي'];
+$payment_texts = ['paid' => 'مدفوع بالكامل', 'partial' => 'مدفوع جزئياً', 'unpaid' => 'غير مدفوع'];
+$methods = ['cash' => 'نقداً', 'card' => 'بطاقة ائتمانية', 'bank_transfer' => 'تحويل بنكي', 'insurance' => 'تأمين'];
+
+if ($treatment) {
+    $cost = (float)($treatment['cost'] ?? 0);
+    $due = max(0, round($remaining_balance, 2));
+    $paid_percentage = $cost > 0 ? (int)min(100, round($treatment['total_paid'] / $cost * 100)) : 0;
+    $add_payment_url = "../nurse/patient_balance.php?action=add_payment&patient_id={$treatment['patient_id']}&treatment_id={$treatment['id']}";
+    $can_continue = $treatment['status'] !== 'completed' && $treatment_stages && $stages_progress['percentage'] < 100;
+    $agreed_note = (string)($treatment['agreed_cost_note'] ?? '');
+
+    // السجل السريري: [العنوان، الأيقونة، النص]
+    $record = array_filter([
+        ['الأعراض', 'fa-comment-medical', $treatment['symptoms']],
+        ['التشخيص', 'fa-stethoscope', $treatment['diagnosis']],
+        ['العلاج المقدَّم', 'fa-hand-holding-medical', $treatment['treatment_details']],
+        ['الأدوية الموصوفة', 'fa-prescription-bottle-alt', $treatment['medications']],
+        ['ملاحظات إضافية', 'fa-sticky-note', $treatment['notes']],
+        ['ملاحظات الإكمال', 'fa-check-circle', $treatment['completion_notes']],
+    ], fn($row) => trim((string)$row[2]) !== '');
+
+    $decoded = json_decode((string)($treatment['teeth_numbers'] ?? ''), true) ?? $treatment['teeth_numbers'];
+    $teeth_numbers = array_map('strval', array_values(array_filter((array)$decoded, 'is_scalar')));
+    $teeth_numbers = array_values(array_filter($teeth_numbers, 'ctype_digit'));
+    $primary_count = count(array_filter($teeth_numbers, fn($n) => $n >= 51));
+    $dentition = !$primary_count ? 'perm' : ($primary_count === count($teeth_numbers) ? 'prim' : 'mixed');
+
+    $next_date = $treatment['next_appointment_date'];
+    $next_state = null;
+    if ($next_date) {
+        if (strtotime($next_date) < strtotime('today')) {
+            $next_state = ['is-danger', 'متأخر'];
+        } elseif (strtotime($next_date) <= strtotime('+3 days')) {
+            $next_state = ['is-warning', 'قريب'];
+        } else {
+            $next_state = ['is-info', 'قادم'];
+        }
+    }
+}
+?>
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -159,1012 +203,378 @@ $currentPage = 'treatments';
     <title><?= $pageTitle ?> - عيادة الأسنان</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-        .fade-in { animation: fadeIn 0.5s ease-in; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
-        .medical-alert { background: linear-gradient(45deg, #fee2e2, #fef2f2); box-shadow: 0 4px 15px rgba(239, 68, 68, 0.1); }
-        .treatment-header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); box-shadow: 0 8px 32px rgba(102, 126, 234, 0.3); }
-        .info-card {
-            transition: all 0.3s ease;
-            border: 1px solid #e5e7eb;
-            background: rgba(255, 255, 255, 0.9);
-            backdrop-filter: blur(10px);
-        }
-        .info-card:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 12px 40px rgba(0,0,0,0.15);
-            border-color: #d1d5db;
-        }
-        .stage-timeline { position: relative; }
-        .stage-timeline::before { content: ''; position: absolute; right: 20px; top: 0; bottom: 0; width: 3px; background: linear-gradient(to bottom, #e5e7eb 0%, #d1d5db 100%); border-radius: 2px; }
-        .stage-item { position: relative; padding-right: 55px; margin-bottom: 24px; }
-        .stage-item::before {
-            content: '';
-            position: absolute;
-            right: 8.5px;
-            top: 20px;
-            width: 22px;
-            height: 22px;
-            border-radius: 50%;
-            background: #f9fafb;
-            border: 4px solid #e5e7eb;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-            transition: all 0.3s ease;
-        }
-        .stage-item.completed::before {
-            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-            border-color: #10b981;
-            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
-        }
-        .stage-item.in-progress::before {
-            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-            border-color: #f59e0b;
-            animation: pulse 2s infinite;
-            box-shadow: 0 4px 12px rgba(245, 158, 11, 0.3);
-        }
-        .progress-ring { transform: rotate(-90deg); }
-        .progress-ring-fill { transition: stroke-dashoffset 0.3s ease; }
-
-        /* Enhanced animations */
-        @keyframes pulse {
-            0%, 100% { transform: scale(1); opacity: 1; }
-            50% { transform: scale(1.1); opacity: 0.8; }
-        }
-
-        /* Payment status styling */
-        .payment-indicator {
-            display: inline-flex;
-            align-items: center;
-            padding: 6px 12px;
-            border-radius: 20px;
-            font-size: 12px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-
-        /* Tooth diagram styling */
-        .tooth-item {
-            transition: all 0.2s ease;
-            cursor: pointer;
-        }
-        .tooth-item:hover {
-            transform: scale(1.1);
-        }
-        .tooth-treated {
-            background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
-            color: white;
-            box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3);
-        }
-
-        /* Responsive improvements */
-        @media (max-width: 768px) {
-            .stage-timeline::before { right: 15px; }
-            .stage-item { padding-right: 45px; }
-            .stage-item::before { right: 6.5px; width: 18px; height: 18px; }
-        }
-
-        /* Print enhancements */
-        @media print {
-            .info-card {
-                box-shadow: none !important;
-                border: 1px solid #ccc !important;
-                margin-bottom: 20px !important;
-            }
-            .stage-timeline::before { background: #666 !important; }
-            .stage-item.completed::before { background: #000 !important; border-color: #000 !important; }
-            .stage-item.in-progress::before { background: #666 !important; border-color: #666 !important; }
-        }
-    </style>
+    <link href="../assets/css/treatment-form.css?v=<?= filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?>" rel="stylesheet">
+    <link href="../assets/css/treatment-details.css?v=<?= filemtime(__DIR__ . '/../assets/css/treatment-details.css') ?>" rel="stylesheet">
 </head>
 <body class="bg-gray-50">
     <?php include 'includes/doctor_header.php'; ?>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        
+    <main class="trx max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
         <?php if (isset($error_message)): ?>
-            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6 fade-in">
-                <i class="fas fa-exclamation-triangle ml-1"></i>
-                <?= $error_message ?>
-            </div>
+            <div class="trx-flash is-error"><i class="fas fa-exclamation-triangle"></i> <?= htmlspecialchars($error_message) ?></div>
         <?php endif; ?>
 
         <?php if (isset($_GET['updated'])): ?>
-            <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-6 fade-in no-print">
-                <i class="fas fa-check-circle ml-1"></i>
-                تم حفظ التعديلات بنجاح
-            </div>
+            <div class="trx-flash no-print"><i class="fas fa-check-circle"></i> تم حفظ التعديلات بنجاح</div>
         <?php endif; ?>
 
         <?php if (!$treatment): ?>
-            <div class="bg-white rounded-lg shadow-lg p-16 text-center">
-                <i class="fas fa-file-times text-6xl text-gray-300 mb-6"></i>
-                <h3 class="text-2xl font-bold text-gray-900 mb-4">العلاج غير موجود</h3>
-                <p class="text-gray-600 mb-8">لم يتم العثور على العلاج المطلوب.</p>
-                <a href="treatments.php" class="bg-blue-500 hover:bg-blue-600 text-white px-6 py-3 rounded-lg transition">
-                    العودة لقائمة العلاجات
-                </a>
+            <div class="trx-card text-center">
+                <p class="mb-4">لم يتم العثور على العلاج المطلوب.</p>
+                <a href="treatments.php" class="trx-btn is-solid">العودة لقائمة العلاجات</a>
             </div>
         <?php else: ?>
 
-<!-- Treatment Header Card - محدث -->
-<div class="treatment-header text-white rounded-lg shadow-lg p-8 mb-8 fade-in">
-    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between">
-        <div class="flex items-center mb-6 lg:mb-0">
-            <div class="bg-white bg-opacity-20 p-4 rounded-full">
-                <i class="fas fa-tooth text-3xl text-white"></i>
-            </div>
-            <div class="mr-6">
-                <h2 class="text-3xl font-bold"><?= htmlspecialchars($treatment_type_name) ?></h2>
-                <p class="text-lg opacity-90 mt-1">
-                    المريض: <?= htmlspecialchars($treatment['patient_name']) ?>
-                </p>
-                <p class="text-sm opacity-75 mt-1">
-                    تاريخ العلاج: <?= date('d/m/Y', strtotime($treatment['treatment_date'])) ?>
-                    <?php if ($treatment['appointment_time']): ?>
-                        - <?= date('H:i', strtotime($treatment['appointment_time'])) ?>
-                    <?php endif; ?>
-                </p>
-            </div>
+        <div class="trx-print-head">
+            <strong>تقرير علاج — عيادة الأسنان</strong>
+            <span>تاريخ الطباعة: <?= date('d/m/Y') ?></span>
         </div>
-        
-        <div class="flex flex-col sm:flex-row gap-3">
-            <!-- زر تعديل العلاج والسعر -->
-            <a href="treatments.php?action=edit&amp;id=<?= $treatment['id'] ?>&amp;back=details"
-               class="bg-white bg-opacity-20 hover:bg-opacity-30 text-white px-6 py-3 rounded-lg transition flex items-center justify-center no-print">
-                <i class="fas fa-edit ml-2"></i>
-                تعديل العلاج
-            </a>
 
-            <!-- زر الملف الشخصي -->
-            <a href="patient_profile.php?id=<?= $treatment['patient_id'] ?>"
-               class="bg-white bg-opacity-20 hover:bg-opacity-30 text-white px-6 py-3 rounded-lg transition flex items-center justify-center">
-                <i class="fas fa-user-circle ml-2"></i>
-                الملف الشخصي
-            </a>
+        <!-- رأس الصفحة -->
+        <header class="trx-hero">
+            <img class="trx-hero-mark" src="../assets/img/edsm-icon-light.png" alt="">
 
-            <!-- زر الطباعة -->
-            <button onclick="window.print()"
-                    class="bg-white bg-opacity-20 hover:bg-opacity-30 text-white px-6 py-3 rounded-lg transition flex items-center justify-center">
-                <i class="fas fa-print ml-2"></i>
-                طباعة التقرير
-            </button>
-        </div>
-    </div>
-</div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            <!-- Main Content -->
-            <div class="lg:col-span-2 space-y-8">
-                <!-- Treatment Details -->
-                <div class="bg-white rounded-lg shadow-lg p-8 fade-in info-card">
-                    <h3 class="text-2xl font-bold text-gray-800 mb-6">
-                        <i class="fas fa-stethoscope text-blue-600 ml-2"></i>
-                        تفاصيل العلاج
-                    </h3>
-                    
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div class="space-y-4">
-                            <div class="p-4 bg-gray-50 rounded-lg">
-                                <h4 class="font-semibold text-gray-700 mb-2">نوع العلاج</h4>
-                                <p class="text-gray-900"><?= htmlspecialchars($treatment_type_name) ?></p>
-                            </div>
-                            
-                            <div class="p-4 bg-gray-50 rounded-lg">
-                                <h4 class="font-semibold text-gray-700 mb-2">تاريخ العلاج</h4>
-                                <p class="text-gray-900">
-                                    <?= date('d/m/Y', strtotime($treatment['treatment_date'])) ?>
-                                    (<?= ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'][(int)date('w', strtotime($treatment['treatment_date']))] ?>)
-                                </p>
-                            </div>
-                            
-                            <div class="p-4 bg-gray-50 rounded-lg">
-                                <h4 class="font-semibold text-gray-700 mb-2">الطبيب المعالج</h4>
-                                <p class="text-gray-900">د. <?= htmlspecialchars($treatment['doctor_name']) ?></p>
-                            </div>
-                        </div>
-                        
-                        <div class="space-y-4">
-                            <?php if ($treatment['cost']): ?>
-                            <div class="p-4 bg-gray-50 rounded-lg">
-                                <h4 class="font-semibold text-gray-700 mb-2">التكلفة</h4>
-                                <p class="text-2xl font-bold text-blue-600"><?= number_format($treatment['cost'], 2) ?> ليرة سورية</p>
-                            </div>
-                            <?php endif; ?>
-
-                            <?php if ((string)($treatment['agreed_cost_note'] ?? '') !== ''): ?>
-                            <div class="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
-                                <h4 class="font-semibold text-yellow-700 mb-2"><i class="fas fa-handshake ml-1"></i>الكلفة المتفق عليها (إعادة التأهيل)</h4>
-                                <p class="text-gray-800 leading-relaxed break-words"><?= nl2br(htmlspecialchars($treatment['agreed_cost_note'])) ?></p>
-                            </div>
-                            <?php endif; ?>
-                            
-                            <div class="p-4 bg-gray-50 rounded-lg">
-                                <h4 class="font-semibold text-gray-700 mb-2">حالة الدفع</h4>
-                                <?php
-                                $payment_classes = [
-                                    'paid' => 'bg-green-100 text-green-800',
-                                    'partial' => 'bg-yellow-100 text-yellow-800',
-                                    'unpaid' => 'bg-red-100 text-red-800'
-                                ];
-                                $payment_texts = [
-                                    'paid' => 'مدفوع بالكامل',
-                                    'partial' => 'مدفوع جزئياً',
-                                    'unpaid' => 'غير مدفوع'
-                                ];
-                                ?>
-                                <span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium <?= $payment_classes[$treatment['payment_status']] ?? 'bg-gray-100 text-gray-800' ?>">
-                                    <?= $payment_texts[$treatment['payment_status']] ?? 'غير محدد' ?>
-                                </span>
-                            </div>
-                            
-                            <?php if ($treatment['next_appointment_date']): ?>
-                            <div class="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
-                                <h4 class="font-semibold text-yellow-700 mb-2">موعد المتابعة</h4>
-                                <p class="text-yellow-800">
-                                    <?= date('d/m/Y', strtotime($treatment['next_appointment_date'])) ?>
-                                    <?php if (strtotime($treatment['next_appointment_date']) < strtotime('today')): ?>
-                                        <span class="text-red-600 font-bold">(متأخر)</span>
-                                    <?php elseif (strtotime($treatment['next_appointment_date']) <= strtotime('+3 days')): ?>
-                                        <span class="text-orange-600 font-bold">(قريب)</span>
-                                    <?php endif; ?>
-                                </p>
-                            </div>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Symptoms and Diagnosis -->
-                <div class="bg-white rounded-lg shadow-lg p-8 fade-in info-card">
-                    <h3 class="text-2xl font-bold text-gray-800 mb-6">
-                        <i class="fas fa-search text-green-600 ml-2"></i>
-                        الأعراض والتشخيص
-                    </h3>
-                    
-                    <?php if ($treatment['symptoms']): ?>
-                    <div class="mb-6">
-                        <h4 class="font-semibold text-gray-700 mb-3">الأعراض</h4>
-                        <div class="p-4 bg-blue-50 border-r-4 border-blue-400 rounded">
-                            <p class="text-gray-800 leading-relaxed"><?= nl2br(htmlspecialchars($treatment['symptoms'])) ?></p>
-                        </div>
-                    </div>
+            <div class="trx-hero-bar no-print">
+                <nav class="trx-crumbs" aria-label="المسار">
+                    <a href="treatments.php"><i class="fas fa-arrow-right"></i> العلاجات</a>
+                    <span>/</span>
+                    <span>تفاصيل العلاج</span>
+                </nav>
+                <div class="trx-hero-actions">
+                    <?php if ($can_continue): ?>
+                        <a href="treatment_new.php?complete_id=<?= $treatment['id'] ?>" class="trx-btn is-teal"><i class="fas fa-play"></i> متابعة العلاج</a>
                     <?php endif; ?>
-                    
-                    <div class="mb-6">
-                        <h4 class="font-semibold text-gray-700 mb-3">التشخيص</h4>
-                        <div class="p-4 bg-green-50 border-r-4 border-green-400 rounded">
-                            <p class="text-gray-800 leading-relaxed"><?= nl2br(htmlspecialchars($treatment['diagnosis'])) ?></p>
-                        </div>
-                    </div>
-                    
-                    <div>
-                        <h4 class="font-semibold text-gray-700 mb-3">تفاصيل العلاج المقدم</h4>
-                        <div class="p-4 bg-purple-50 border-r-4 border-purple-400 rounded">
-                            <p class="text-gray-800 leading-relaxed"><?= nl2br(htmlspecialchars($treatment['treatment_details'])) ?></p>
-                        </div>
-                    </div>
+                    <a href="treatments.php?action=edit&amp;id=<?= $treatment['id'] ?>&amp;back=details" class="trx-btn is-white"><i class="fas fa-pen"></i> تعديل العلاج</a>
+                    <button type="button" onclick="window.print()" class="trx-btn"><i class="fas fa-print"></i> طباعة التقرير</button>
                 </div>
+            </div>
 
-                <!-- Medications -->
-                <?php if ($treatment['medications']): ?>
-                <div class="bg-white rounded-lg shadow-lg p-8 fade-in info-card">
-                    <h3 class="text-2xl font-bold text-gray-800 mb-6">
-                        <i class="fas fa-pills text-orange-600 ml-2"></i>
-                        الأدوية الموصوفة
-                    </h3>
-                    
-                    <div class="p-4 bg-orange-50 border-r-4 border-orange-400 rounded">
-                        <div class="flex items-start">
-                            <i class="fas fa-prescription-bottle text-orange-600 mt-1 ml-3"></i>
-                            <div>
-                                <p class="text-gray-800 leading-relaxed"><?= nl2br(htmlspecialchars($treatment['medications'])) ?></p>
-                                <div class="mt-3 p-2 bg-yellow-100 border border-yellow-300 rounded">
-                                    <p class="text-sm text-yellow-800">
-                                        <i class="fas fa-exclamation-triangle ml-1"></i>
-                                        <strong>تنبيه:</strong> يجب اتباع تعليمات الطبيب بدقة عند تناول الأدوية
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
+            <div class="trx-hero-main">
+                <span class="trx-hero-icon"><i class="fas fa-tooth"></i></span>
+                <div class="trx-hero-text">
+                    <div class="trx-hero-title">
+                        <h1><?= htmlspecialchars($treatment_type_name) ?></h1>
+                        <span class="trx-badge is-<?= htmlspecialchars((string)($treatment['status'] ?: 'none')) ?>"><?= $statuses[$treatment['status']] ?? 'غير محدد' ?></span>
                     </div>
+                    <ul class="trx-meta">
+                        <li><i class="fas fa-user"></i>
+                            <a href="patient_profile.php?id=<?= $treatment['patient_id'] ?>"><?= htmlspecialchars($treatment['patient_name']) ?></a></li>
+                        <li><i class="fas fa-calendar-day"></i>
+                            <?= ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'][(int)date('w', strtotime($treatment['treatment_date']))] ?>
+                            <?= $date($treatment['treatment_date']) ?></li>
+                        <?php if ($treatment['appointment_time']): ?>
+                            <li><i class="fas fa-clock"></i> <?= date('H:i', strtotime($treatment['appointment_time'])) ?></li>
+                        <?php endif; ?>
+                        <li><i class="fas fa-user-md"></i> د. <?= htmlspecialchars(preg_replace('/^د\.\s*/u', '', (string)$treatment['doctor_name'])) ?></li>
+                    </ul>
                 </div>
+            </div>
+        </header>
+
+        <!-- المؤشرات -->
+        <section class="trx-stats" aria-label="ملخص العلاج">
+            <div class="trx-stat">
+                <span class="trx-stat-icon"><i class="fas fa-file-invoice"></i></span>
+                <div>
+                    <span class="trx-stat-label">تكلفة العلاج</span>
+                    <strong><?= $cost > 0 ? $money($cost) : '—' ?></strong>
+                    <small><?= $cost > 0 ? 'ليرة سورية' : 'لم تُحدَّد' ?></small>
+                </div>
+            </div>
+            <div class="trx-stat tone-teal">
+                <span class="trx-stat-icon"><i class="fas fa-hand-holding-usd"></i></span>
+                <div>
+                    <span class="trx-stat-label">المدفوع</span>
+                    <strong><?= $money($treatment['total_paid']) ?></strong>
+                    <small><?= $cost > 0 ? $paid_percentage . '% من التكلفة' : 'ليرة سورية' ?></small>
+                </div>
+            </div>
+            <div class="trx-stat <?= $due > 0 ? 'tone-red' : 'tone-teal' ?>">
+                <span class="trx-stat-icon"><i class="fas <?= $due > 0 ? 'fa-hourglass-half' : 'fa-check' ?>"></i></span>
+                <div>
+                    <span class="trx-stat-label">المتبقي</span>
+                    <strong><?= $money($due) ?></strong>
+                    <small><?= $payment_texts[$treatment['payment_status']] ?? 'غير محدد' ?></small>
+                </div>
+            </div>
+            <div class="trx-stat tone-violet">
+                <span class="trx-stat-icon"><i class="fas <?= $treatment_stages ? 'fa-tasks' : 'fa-tooth' ?>"></i></span>
+                <div>
+                    <?php if ($treatment_stages): ?>
+                        <span class="trx-stat-label">مراحل العلاج</span>
+                        <strong><?= $stages_progress['completed'] ?> / <?= $stages_progress['total'] ?></strong>
+                        <small><?= $stages_progress['percentage'] ?>% مكتمل</small>
+                    <?php else: ?>
+                        <span class="trx-stat-label">الأسنان المعالجة</span>
+                        <strong><?= count($teeth_numbers) ?: '—' ?></strong>
+                        <small><?= $teeth_numbers ? 'حسب ترقيم FDI' : 'لم تُحدَّد' ?></small>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </section>
+
+        <!-- التنبيهات الطبية: قبل أي محتوى آخر -->
+        <?php if ($treatment['allergies'] || $treatment['medical_history']): ?>
+            <section class="trx-alert" role="alert">
+                <span class="trx-alert-icon"><i class="fas fa-exclamation-triangle"></i></span>
+                <?php if ($treatment['allergies']): ?>
+                    <div><b>الحساسية</b><p><?= nl2br(htmlspecialchars($treatment['allergies'])) ?></p></div>
                 <?php endif; ?>
+                <?php if ($treatment['medical_history']): ?>
+                    <div><b>التاريخ المرضي</b><p><?= nl2br(htmlspecialchars($treatment['medical_history'])) ?></p></div>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
 
-                <!-- Treatment Stages Progress -->
-                <?php if (!empty($treatment_stages)): ?>
-                <div class="bg-white rounded-lg shadow-lg p-8 fade-in info-card">
-                    <div class="flex items-center justify-between mb-6">
-                        <h3 class="text-2xl font-bold text-gray-800">
-                            <i class="fas fa-tasks text-purple-600 ml-2"></i>
-                            مراحل العلاج
-                        </h3>
-                        <div class="flex items-center">
-                            <div class="relative w-16 h-16">
-                                <svg class="w-16 h-16 progress-ring">
-                                    <circle cx="32" cy="32" r="28" stroke="#e5e7eb" stroke-width="4" fill="none"></circle>
-                                    <circle cx="32" cy="32" r="28" stroke="#10b981" stroke-width="4" fill="none"
-                                            stroke-dasharray="175.9"
-                                            stroke-dashoffset="<?= 175.9 - (175.9 * $stages_progress['percentage'] / 100) ?>"
-                                            class="progress-ring-fill"></circle>
-                                </svg>
-                                <div class="absolute inset-0 flex items-center justify-center">
-                                    <span class="text-sm font-bold text-gray-700"><?= $stages_progress['percentage'] ?>%</span>
-                                </div>
-                            </div>
-                            <div class="mr-4 text-left">
-                                <div class="text-sm text-gray-600">التقدم الإجمالي</div>
-                                <div class="text-lg font-bold text-gray-800"><?= $stages_progress['completed'] ?>/<?= $stages_progress['total'] ?></div>
-                            </div>
-                        </div>
-                    </div>
+        <div class="trx-grid">
+            <div class="trx-col">
 
-                    <div class="stage-timeline">
-                        <?php foreach ($treatment_stages as $index => $stage): ?>
-                            <?php
-                                $is_completed = isset($stage['completed']) && $stage['completed'];
-                                // مرحلة أُغلقت عند إنهاء العلاج دون أن تُنفَّذ
-                                $is_skipped = $is_completed && !empty($stage['skipped']);
-                                $is_current = !$is_completed && ($index == 0 || (isset($treatment_stages[$index-1]['completed']) && $treatment_stages[$index-1]['completed']));
-                                $stage_class = $is_completed ? 'completed' : ($is_current ? 'in-progress' : '');
-                            ?>
-                            <div class="stage-item <?= $stage_class ?> mb-6 last:mb-0">
-                                <div class="bg-gray-50 rounded-lg p-4 <?= $is_skipped ? 'border border-gray-300' : ($is_completed ? 'bg-green-50 border border-green-200' : ($is_current ? 'bg-yellow-50 border border-yellow-200' : '')) ?>">
-                                    <div class="flex items-start justify-between">
-                                        <div class="flex-1">
-                                            <h4 class="font-semibold text-gray-800 mb-2">
-                                                <?php if ($is_skipped): ?>
-                                                    <i class="fas fa-minus-circle text-gray-500 ml-2"></i>
-                                                <?php elseif ($is_completed): ?>
-                                                    <i class="fas fa-check-circle text-green-600 ml-2"></i>
-                                                <?php elseif ($is_current): ?>
-                                                    <i class="fas fa-clock text-yellow-600 ml-2"></i>
-                                                <?php else: ?>
-                                                    <i class="fas fa-circle text-gray-400 ml-2"></i>
-                                                <?php endif; ?>
-                                                <?= htmlspecialchars($stage['title'] ?? 'مرحلة غير محددة') ?>
-                                            </h4>
-                                            <p class="text-gray-600 text-sm mb-2">
-                                                <?= htmlspecialchars($stage['description'] ?? '') ?>
-                                            </p>
-                                            <?php if (!empty($stage['duration'])): ?>
-                                                <p class="text-xs text-gray-500 mb-2">
-                                                    <i class="fas fa-clock ml-1"></i>
-                                                    المدة المتوقعة: <?= htmlspecialchars($stage['duration']) ?>
-                                                </p>
-                                            <?php endif; ?>
-                                            <?php $stage_completed_date = normalizeStageDate($stage['completedDate'] ?? null); ?>
-                                            <?php if ($is_completed && !$is_skipped && $stage_completed_date): ?>
-                                                <p class="text-xs text-green-600">
-                                                    <i class="fas fa-calendar-check ml-1"></i>
-                                                    تم الإكمال: <?= date('d/m/Y', strtotime($stage_completed_date)) ?>
-                                                </p>
-                                            <?php endif; ?>
-                                            <?php if (!empty($stage['notes'])): ?>
-                                                <div class="mt-2 p-2 bg-white border border-gray-200 rounded text-xs text-gray-700">
-                                                    <i class="fas fa-sticky-note ml-1"></i>
-                                                    <?= htmlspecialchars($stage['notes']) ?>
-                                                </div>
-                                            <?php endif; ?>
-                                        </div>
-                                        <div class="text-left">
-                                            <?php if ($is_skipped): ?>
-                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-200 text-gray-700">
-                                                    لم تُنفَّذ
-                                                </span>
-                                            <?php elseif ($is_completed): ?>
-                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                                                    مكتمل
-                                                </span>
-                                            <?php elseif ($is_current): ?>
-                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
-                                                    جاري العمل
-                                                </span>
-                                            <?php else: ?>
-                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
-                                                    في الانتظار
-                                                </span>
-                                            <?php endif; ?>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        <?php endforeach; ?>
-                    </div>
-
-                    <?php if ($stages_progress['percentage'] < 100): ?>
-                        <div class="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                            <div class="flex items-center justify-between">
+                <!-- السجل السريري -->
+                <section class="trx-card">
+                    <h2 class="trx-title"><i class="fas fa-notes-medical"></i> السجل السريري</h2>
+                    <?php if ($record): ?>
+                        <dl class="trx-record">
+                            <?php foreach ($record as [$label, $icon, $text]): ?>
                                 <div>
-                                    <p class="text-blue-800 font-semibold">
-                                        <i class="fas fa-info-circle ml-1"></i>
-                                        العلاج قيد التنفيذ
-                                    </p>
-                                    <p class="text-sm text-blue-600">متبقي <?= $stages_progress['total'] - $stages_progress['completed'] ?> مرحلة لإكمال العلاج</p>
+                                    <dt><i class="fas <?= $icon ?>"></i> <?= $label ?></dt>
+                                    <dd><?= nl2br(htmlspecialchars($text)) ?></dd>
                                 </div>
-                                <a href="treatment_new.php?complete_id=<?= $treatment['id'] ?>"
-                                   class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm transition">
-                                    <i class="fas fa-play ml-1"></i>
-                                    متابعة العلاج
-                                </a>
-                            </div>
-                        </div>
+                            <?php endforeach; ?>
+                        </dl>
                     <?php else: ?>
-                        <div class="mt-6 p-4 bg-green-50 border border-green-200 rounded-lg">
-                            <p class="text-green-800 font-semibold text-center">
-                                <i class="fas fa-check-circle ml-2"></i>
-                                تم إكمال جميع مراحل العلاج بنجاح
-                            </p>
-                        </div>
+                        <p class="trx-empty">لم تُسجَّل أي ملاحظات سريرية لهذا العلاج.</p>
                     <?php endif; ?>
-                </div>
-                <?php endif; ?>
+                </section>
 
-                <!-- Teeth Information -->
-                <?php if (!empty($treatment['teeth_numbers'])): ?>
-                <div class="bg-white rounded-lg shadow-lg p-8 fade-in info-card">
-                    <h3 class="text-2xl font-bold text-gray-800 mb-6">
-                        <i class="fas fa-tooth text-blue-600 ml-2"></i>
-                        الأسنان المعالجة
-                    </h3>
-
-                    <?php
-                        $decoded = json_decode($treatment['teeth_numbers'], true) ?? $treatment['teeth_numbers'];
-                        $teeth_numbers = array_map('strval', array_values(array_filter((array)$decoded, 'is_scalar')));
-                        // مخطط FDI: الأسنان الدائمة، ثم ما عولج من غيرها (اللبنية)
-                        $chart = array_merge(range(18, 11), range(21, 28), range(48, 41), range(31, 38));
-                        $chart = array_merge($chart, array_diff($teeth_numbers, $chart));
-                    ?>
-
-                    <div class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-3">
-                        <?php foreach ($chart as $i): ?>
-                            <?php $is_treated = in_array((string)$i, $teeth_numbers, true); ?>
-                            <div class="text-center">
-                                <div class="tooth-item w-10 h-10 mx-auto rounded-lg flex items-center justify-center text-sm font-semibold
-                                    <?= $is_treated ? 'tooth-treated' : 'bg-gray-100 text-gray-500 border border-gray-300 hover:bg-gray-200' ?>">
-                                    <?= htmlspecialchars((string)$i) ?>
-                                </div>
-                                <?php if ($is_treated): ?>
-                                    <div class="text-xs text-blue-600 mt-1">
-                                        <i class="fas fa-check"></i>
+                <!-- الأسنان: نفس مخطط صفحة إنشاء العلاج (assets/js/dental-chart.js) للعرض فقط -->
+                <?php if ($teeth_numbers): ?>
+                    <section class="trx-card trx-teeth tx">
+                        <h2 class="trx-title"><i class="fas fa-tooth"></i> الأسنان المعالجة
+                            <span class="trx-count" id="dcCount"><?= count($teeth_numbers) ?></span></h2>
+                        <div id="dentalChart" data-readonly data-dentition="<?= $dentition ?>"
+                             data-teeth="<?= htmlspecialchars(json_encode(array_map('intval', $teeth_numbers))) ?>">
+                            <div class="dc-body">
+                                <div class="chart">
+                                    <svg id="dcSvg" viewBox="0 0 760 700" role="group" aria-label="مخطط الأسنان"></svg>
+                                    <div class="legend">
+                                        <span><i class="sw"></i>سن دائم</span>
+                                        <span><i class="sw m"></i>سن لبني</span>
+                                        <span><i class="sw s"></i>معالَج</span>
                                     </div>
-                                <?php endif; ?>
+                                </div>
+                                <ul class="list" id="dcList"></ul>
                             </div>
-                        <?php endforeach; ?>
-                    </div>
-
-                    <?php if (!empty($teeth_numbers)): ?>
-                        <div class="mt-4 p-3 bg-blue-50 border border-blue-200 rounded">
-                            <p class="text-sm text-blue-800">
-                                <i class="fas fa-info-circle ml-1"></i>
-                                <strong>الأسنان المعالجة:</strong>
-                                <?= implode(', ', array_map(function($tooth) { return 'السن رقم ' . htmlspecialchars($tooth); }, $teeth_numbers)) ?>
-                            </p>
                         </div>
-                    <?php endif; ?>
-                </div>
+                    </section>
                 <?php endif; ?>
 
-                <!-- Additional Notes -->
-                <?php if ($treatment['notes']): ?>
-                <div class="bg-white rounded-lg shadow-lg p-8 fade-in info-card">
-                    <h3 class="text-2xl font-bold text-gray-800 mb-6">
-                        <i class="fas fa-sticky-note text-indigo-600 ml-2"></i>
-                        ملاحظات إضافية
-                    </h3>
+                <!-- مراحل العلاج -->
+                <?php if ($treatment_stages): ?>
+                    <section class="trx-card">
+                        <h2 class="trx-title"><i class="fas fa-tasks"></i> مراحل العلاج
+                            <span class="trx-count"><?= $stages_progress['completed'] ?> / <?= $stages_progress['total'] ?></span></h2>
+                        <div class="trx-bar"><i style="width: <?= $stages_progress['percentage'] ?>%"></i></div>
 
-                    <div class="p-4 bg-indigo-50 border-r-4 border-indigo-400 rounded">
-                        <p class="text-gray-800 leading-relaxed"><?= nl2br(htmlspecialchars($treatment['notes'])) ?></p>
-                    </div>
-                </div>
+                        <ol class="trx-stages">
+                            <?php foreach ($treatment_stages as $index => $stage): ?>
+                                <?php
+                                    $is_completed = !empty($stage['completed']);
+                                    // مرحلة أُغلقت عند إنهاء العلاج دون أن تُنفَّذ
+                                    $is_skipped = $is_completed && !empty($stage['skipped']);
+                                    $is_current = !$is_completed && ($index == 0 || !empty($treatment_stages[$index - 1]['completed']));
+                                    [$state, $state_text] = $is_skipped ? ['skipped', 'لم تُنفَّذ']
+                                        : ($is_completed ? ['done', 'مكتملة'] : ($is_current ? ['current', 'جاري العمل'] : ['waiting', 'في الانتظار']));
+                                    $completed_on = normalizeStageDate($stage['completedDate'] ?? null);
+                                ?>
+                                <li class="is-<?= $state ?>">
+                                    <span class="trx-stage-mark">
+                                        <?php if ($state === 'done'): ?><i class="fas fa-check"></i>
+                                        <?php elseif ($state === 'skipped'): ?><i class="fas fa-minus"></i>
+                                        <?php else: ?><?= $index + 1 ?><?php endif; ?>
+                                    </span>
+                                    <div class="trx-stage-body">
+                                        <div class="trx-stage-head">
+                                            <h3><?= htmlspecialchars($stage['title'] ?? 'مرحلة غير محددة') ?></h3>
+                                            <span class="trx-state"><?= $state_text ?></span>
+                                        </div>
+                                        <?php if (!empty($stage['description'])): ?>
+                                            <p><?= htmlspecialchars($stage['description']) ?></p>
+                                        <?php endif; ?>
+                                        <div class="trx-stage-info">
+                                            <?php if (!empty($stage['duration'])): ?>
+                                                <span><i class="fas fa-clock"></i> المدة المتوقعة: <?= htmlspecialchars($stage['duration']) ?></span>
+                                            <?php endif; ?>
+                                            <?php if ($state === 'done' && $completed_on): ?>
+                                                <span><i class="fas fa-calendar-check"></i> تم الإكمال: <?= $date($completed_on) ?></span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <?php if (!empty($stage['notes'])): ?>
+                                            <div class="trx-stage-note"><?= htmlspecialchars($stage['notes']) ?></div>
+                                        <?php endif; ?>
+                                    </div>
+                                </li>
+                            <?php endforeach; ?>
+                        </ol>
+                    </section>
                 <?php endif; ?>
 
-                <!-- Completion Notes -->
-                <?php if (trim((string)$treatment['completion_notes']) !== ''): ?>
-                <div class="bg-white rounded-lg shadow-lg p-8 fade-in info-card">
-                    <h3 class="text-2xl font-bold text-gray-800 mb-6">
-                        <i class="fas fa-check-circle text-green-600 ml-2"></i>
-                        ملاحظات الإكمال
-                    </h3>
-
-                    <div class="p-4 bg-green-50 border-r-4 border-green-400 rounded">
-                        <p class="text-gray-800 leading-relaxed"><?= nl2br(htmlspecialchars($treatment['completion_notes'])) ?></p>
-                    </div>
-                </div>
-                <?php endif; ?>
-
-                <!-- Payment History -->
-                <?php if ($treatment['cost'] && $treatment['cost'] > 0): ?>
-                <div class="bg-white rounded-lg shadow-lg p-8 fade-in info-card">
-                    <div class="flex justify-between items-center mb-6">
-                        <h3 class="text-2xl font-bold text-gray-800">
-                            <i class="fas fa-credit-card text-green-600 ml-2"></i>
-                            تاريخ الدفعات
-                        </h3>
-                        <div class="text-left">
-                            <div class="text-sm text-gray-600">إجمالي المدفوع</div>
-                            <div class="text-2xl font-bold text-green-600"><?= number_format($treatment['total_paid'], 2) ?> ليرة سورية</div>
-                            <?php if ($remaining_balance > 0): ?>
-                                <div class="text-sm text-red-600">متبقي: <?= number_format($remaining_balance, 2) ?> ليرة سورية</div>
-                            <?php endif; ?>
-                            <?php if ($shared_paid > 0): ?>
-                                <div class="text-xs text-gray-500">منها <?= number_format($shared_paid, 2) ?> من الرصيد الزائد للمريض</div>
-                            <?php elseif ($shared_paid < 0): ?>
-                                <div class="text-xs text-gray-500">الزيادة <?= number_format(-$shared_paid, 2) ?> محتسبة في رصيد المريض</div>
+                <!-- الدفعات -->
+                <?php if ($cost > 0 || $agreed_note !== '' || $payments): ?>
+                    <section class="trx-card">
+                        <div class="trx-head">
+                            <h2 class="trx-title"><i class="fas fa-wallet"></i> الدفعات</h2>
+                            <?php if ($due > 0): ?>
+                                <a href="<?= htmlspecialchars($add_payment_url) ?>" class="trx-btn is-solid no-print"><i class="fas fa-plus"></i> إضافة دفعة</a>
                             <?php endif; ?>
                         </div>
-                    </div>
-                    
-                    <?php if (empty($payments)): ?>
-                        <div class="text-center py-8">
-                            <i class="fas fa-credit-card text-4xl text-gray-300 mb-4"></i>
-                            <p class="text-gray-500">لم يتم تسجيل أي دفعات لهذا العلاج</p>
-                            <?php if ($remaining_balance > 0): ?>
-                                <a href="../nurse/patient_balance.php?action=add_payment&patient_id=<?= $treatment['patient_id'] ?>&treatment_id=<?= $treatment['id'] ?>" 
-                                   class="mt-4 inline-block bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg transition">
-                                    <i class="fas fa-plus ml-1"></i>
-                                    إضافة دفعة
-                                </a>
-                            <?php endif; ?>
-                        </div>
-                    <?php else: ?>
-                        <div class="overflow-hidden">
-                            <table class="w-full">
-                                <thead class="bg-gray-50">
-                                    <tr>
-                                        <th class="text-right py-3 px-4 font-semibold text-gray-700">التاريخ</th>
-                                        <th class="text-right py-3 px-4 font-semibold text-gray-700">المبلغ</th>
-                                        <th class="text-right py-3 px-4 font-semibold text-gray-700">طريقة الدفع</th>
-                                        <th class="text-right py-3 px-4 font-semibold text-gray-700">رقم الإيصال</th>
-                                        <th class="text-right py-3 px-4 font-semibold text-gray-700">المسجل بواسطة</th>
-                                        <th class="text-right py-3 px-4 font-semibold text-gray-700 no-print">تعديل</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-gray-200">
-                                    <?php foreach ($payments as $payment): ?>
-                                        <tr class="hover:bg-gray-50">
-                                            <td class="py-3 px-4">
-                                                <div class="text-gray-900"><?= date('d/m/Y', strtotime($payment['payment_date'])) ?></div>
-                                                <div class="text-sm text-gray-500"><?= date('H:i', strtotime($payment['payment_date'])) ?></div>
-                                            </td>
-                                            <td class="py-3 px-4">
-                                                <span class="font-semibold text-green-600"><?= number_format($payment['amount'], 2) ?> ليرة سورية</span>
-                                            </td>
-                                            <td class="py-3 px-4">
-                                                <?php
-                                                $methods = [
-                                                    'cash' => 'نقداً',
-                                                    'card' => 'بطاقة ائتمانية',
-                                                    'bank_transfer' => 'تحويل بنكي',
-                                                    'insurance' => 'تأمين'
-                                                ];
-                                                ?>
-                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                                                    <?= $methods[$payment['payment_method']] ?? $payment['payment_method'] ?>
-                                                </span>
-                                            </td>
-                                            <td class="py-3 px-4 text-gray-900">
-                                                <?= htmlspecialchars((string)($payment['receipt_number'] ?: '-')) ?>
-                                            </td>
-                                            <td class="py-3 px-4 text-gray-900">
-                                                <?= htmlspecialchars($payment['created_by_name'] ?: 'غير معروف') ?>
-                                            </td>
-                                            <td class="py-3 px-4 no-print">
-                                                <a href="../nurse/patient_balance.php?action=edit_payment&amp;payment_id=<?= $payment['id'] ?>&amp;back=details" class="text-blue-600 hover:text-blue-800" title="تعديل الدفعة" aria-label="تعديل الدفعة"><i class="fas fa-edit"></i></a>
-                                            </td>
+
+                        <?php if ($agreed_note !== ''): ?>
+                            <div class="trx-agreed">
+                                <b><i class="fas fa-handshake"></i> الكلفة المتفق عليها (إعادة التأهيل)</b>
+                                <p><?= nl2br(htmlspecialchars($agreed_note)) ?></p>
+                            </div>
+                        <?php endif; ?>
+
+                        <?php if ($cost > 0): ?>
+                            <div class="trx-bar is-money"><i style="width: <?= $paid_percentage ?>%"></i></div>
+                            <div class="trx-bar-caption">
+                                <span>مدفوع <b><?= $money($treatment['total_paid']) ?></b></span>
+                                <span>من <b><?= $money($cost) ?></b> ليرة سورية</span>
+                            </div>
+                        <?php endif; ?>
+                        <?php if ($shared_paid > 0): ?>
+                            <p class="trx-hint">منها <?= $money($shared_paid) ?> من الرصيد الزائد للمريض</p>
+                        <?php elseif ($shared_paid < 0): ?>
+                            <p class="trx-hint">الزيادة <?= $money(-$shared_paid) ?> محتسبة في رصيد المريض</p>
+                        <?php endif; ?>
+
+                        <?php if (!$payments): ?>
+                            <p class="trx-empty">لم يتم تسجيل أي دفعات لهذا العلاج.</p>
+                        <?php else: ?>
+                            <div class="trx-table-wrap overflow-x-auto">
+                                <table class="trx-table">
+                                    <thead>
+                                        <tr>
+                                            <th>التاريخ</th>
+                                            <th>المبلغ (ل.س)</th>
+                                            <th>طريقة الدفع</th>
+                                            <th>رقم الإيصال</th>
+                                            <th>المسجل بواسطة</th>
+                                            <th class="no-print">تعديل</th>
                                         </tr>
-                                        <?php if ($payment['notes']): ?>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($payments as $payment): ?>
                                             <tr>
-                                                <td colspan="6" class="py-2 px-4 bg-gray-50">
-                                                    <div class="text-sm text-gray-600">
-                                                        <i class="fas fa-sticky-note ml-1"></i>
-                                                        <strong>ملاحظات:</strong> <?= htmlspecialchars($payment['notes']) ?>
-                                                    </div>
+                                                <td><?= $date($payment['payment_date']) ?> <small><?= date('H:i', strtotime($payment['payment_date'])) ?></small></td>
+                                                <td>
+                                                    <b class="trx-amount"><?= $money($payment['amount']) ?></b>
+                                                    <?php if ($payment['notes']): ?><small class="trx-note"><?= htmlspecialchars($payment['notes']) ?></small><?php endif; ?>
+                                                </td>
+                                                <td><?= htmlspecialchars((string)($methods[$payment['payment_method']] ?? $payment['payment_method'])) ?></td>
+                                                <td><?= htmlspecialchars((string)($payment['receipt_number'] ?: '-')) ?></td>
+                                                <td><?= htmlspecialchars($payment['created_by_name'] ?: 'غير معروف') ?></td>
+                                                <td class="no-print">
+                                                    <a href="../nurse/patient_balance.php?action=edit_payment&amp;payment_id=<?= $payment['id'] ?>&amp;back=details" class="trx-icon-btn" title="تعديل الدفعة" aria-label="تعديل الدفعة"><i class="fas fa-pen"></i></a>
                                                 </td>
                                             </tr>
-                                        <?php endif; ?>
-                                    <?php endforeach; ?>
-                                </tbody>
-                                <tfoot class="bg-gray-50">
-                                    <tr>
-                                        <td class="py-3 px-4 font-semibold text-gray-700">الإجمالي</td>
-                                        <td class="py-3 px-4 font-semibold text-green-600"><?= number_format($direct_paid, 2) ?> ليرة سورية</td>
-                                        <td colspan="4" class="py-3 px-4"></td>
-                                    </tr>
-                                </tfoot>
-                            </table>
-                        </div>
-                        
-                        <?php if ($remaining_balance > 0): ?>
-                            <div class="mt-4 p-4 bg-red-50 border border-red-200 rounded-lg">
-                                <div class="flex items-center justify-between">
-                                    <div>
-                                        <p class="text-red-800 font-semibold">
-                                            <i class="fas fa-exclamation-triangle ml-1"></i>
-                                            مبلغ متبقي: <?= number_format($remaining_balance, 2) ?> ليرة سورية
-                                        </p>
-                                        <p class="text-sm text-red-600">يحتاج دفعة إضافية لإكمال المبلغ</p>
-                                    </div>
-                                    <a href="../nurse/patient_balance.php?action=add_payment&patient_id=<?= $treatment['patient_id'] ?>&treatment_id=<?= $treatment['id'] ?>" 
-                                       class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm transition">
-                                        <i class="fas fa-plus ml-1"></i>
-                                        إضافة دفعة
-                                    </a>
-                                </div>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                    <tfoot>
+                                        <tr>
+                                            <td>إجمالي دفعات هذا العلاج</td>
+                                            <td colspan="5"><b class="trx-amount"><?= $money($direct_paid) ?></b> ليرة سورية</td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
                             </div>
                         <?php endif; ?>
-                    <?php endif; ?>
-                </div>
+                    </section>
                 <?php endif; ?>
             </div>
 
-            <!-- Sidebar -->
-            <div class="space-y-6">
-                <!-- Patient Information -->
-                <div class="bg-white rounded-lg shadow-lg p-6 fade-in info-card">
-                    <h4 class="text-lg font-bold text-gray-800 mb-4">
-                        <i class="fas fa-user text-blue-600 ml-2"></i>
-                        معلومات المريض
-                    </h4>
-                    
-                    <div class="space-y-3">
-                        <div class="flex items-center">
-                            <i class="fas fa-user text-gray-500 ml-2 w-4"></i>
-                            <span class="text-gray-600 text-sm">الاسم:</span>
-                            <span class="font-semibold text-gray-900 mr-2"><?= htmlspecialchars($treatment['patient_name']) ?></span>
+            <aside class="trx-col">
+
+                <!-- المريض -->
+                <section class="trx-card">
+                    <div class="trx-patient">
+                        <span class="trx-avatar"><?= htmlspecialchars(mb_substr(trim($treatment['patient_name']), 0, 1)) ?></span>
+                        <div>
+                            <strong><?= htmlspecialchars($treatment['patient_name']) ?></strong>
+                            <small><?= implode(' · ', array_filter([
+                                $treatment['gender'] === 'male' ? 'ذكر' : ($treatment['gender'] === 'female' ? 'أنثى' : ''),
+                                $treatment['age'] ? (int)$treatment['age'] . ' سنة' : '',
+                            ])) ?></small>
                         </div>
-                        
-                        <div class="flex items-center">
-                            <i class="fas fa-phone text-gray-500 ml-2 w-4"></i>
-                            <span class="text-gray-600 text-sm">الهاتف:</span>
-                            <a href="tel:<?= htmlspecialchars((string)($treatment['phone'])) ?>" class="font-semibold text-green-600 hover:text-green-800 mr-2">
-                                <?= htmlspecialchars((string)($treatment['phone'])) ?>
-                            </a>
-                        </div>
-                        
-                        <div class="flex items-center">
-                            <i class="fas fa-birthday-cake text-gray-500 ml-2 w-4"></i>
-                            <span class="text-gray-600 text-sm">العمر:</span>
-                            <span class="font-semibold text-gray-900 mr-2"><?= $treatment['age'] ?> سنة</span>
-                        </div>
-                        
-                        <div class="flex items-center">
-                            <i class="fas fa-<?= $treatment['gender'] === 'male' ? 'mars' : 'venus' ?> text-gray-500 ml-2 w-4"></i>
-                            <span class="text-gray-600 text-sm">الجنس:</span>
-                            <span class="font-semibold text-gray-900 mr-2"><?= $treatment['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></span>
-                        </div>
-                        
+                    </div>
+                    <dl class="trx-rows">
+                        <?php if ($treatment['phone']): ?>
+                            <div><dt>الهاتف</dt><dd><a href="tel:<?= htmlspecialchars((string)$treatment['phone']) ?>" dir="ltr"><?= htmlspecialchars((string)$treatment['phone']) ?></a></dd></div>
+                        <?php endif; ?>
                         <?php if ($treatment['emergency_contact']): ?>
-                        <div class="flex items-center">
-                            <i class="fas fa-phone-alt text-gray-500 ml-2 w-4"></i>
-                            <span class="text-gray-600 text-sm">هاتف الطوارئ:</span>
-                            <a href="tel:<?= htmlspecialchars((string)($treatment['emergency_contact'])) ?>" class="font-semibold text-red-600 hover:text-red-800 mr-2">
-                                <?= htmlspecialchars((string)($treatment['emergency_contact'])) ?>
-                            </a>
-                        </div>
+                            <div><dt>هاتف الطوارئ</dt><dd><a href="tel:<?= htmlspecialchars((string)$treatment['emergency_contact']) ?>" dir="ltr" class="is-danger"><?= htmlspecialchars((string)$treatment['emergency_contact']) ?></a></dd></div>
                         <?php endif; ?>
-                        
                         <?php if ($treatment['blood_type']): ?>
-                        <div class="flex items-center">
-                            <i class="fas fa-tint text-gray-500 ml-2 w-4"></i>
-                            <span class="text-gray-600 text-sm">فصيلة الدم:</span>
-                            <span class="font-semibold text-red-600 mr-2"><?= htmlspecialchars($treatment['blood_type']) ?></span>
-                        </div>
+                            <div><dt>فصيلة الدم</dt><dd class="is-danger" dir="ltr"><?= htmlspecialchars($treatment['blood_type']) ?></dd></div>
                         <?php endif; ?>
+                        <?php if ($treatment['address']): ?>
+                            <div><dt>العنوان</dt><dd><?= htmlspecialchars($treatment['address']) ?></dd></div>
+                        <?php endif; ?>
+                    </dl>
+                    <div class="trx-buttons no-print">
+                        <a href="patient_profile.php?id=<?= $treatment['patient_id'] ?>" class="trx-btn is-solid"><i class="fas fa-user-circle"></i> ملف المريض</a>
+                        <a href="treatment_new.php?patient_id=<?= $treatment['patient_id'] ?>" class="trx-btn is-outline"><i class="fas fa-plus"></i> علاج جديد</a>
                     </div>
-                    
-                    <div class="mt-6 pt-4 border-t">
-                        <a href="patients.php?id=<?= $treatment['patient_id'] ?>" 
-                           class="w-full bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded-lg text-sm transition flex items-center justify-center">
-                            <i class="fas fa-eye ml-1"></i>
-                            عرض ملف المريض
-                        </a>
-                    </div>
-                </div>
+                </section>
 
-                <!-- Medical Alerts -->
-                <?php if ($treatment['medical_history'] || $treatment['allergies']): ?>
-                <div class="medical-alert rounded-lg shadow-lg p-6 fade-in border-r-4 border-red-500">
-                    <h4 class="text-lg font-bold text-red-800 mb-4">
-                        <i class="fas fa-exclamation-triangle text-red-600 ml-2"></i>
-                        تنبيهات طبية مهمة
-                    </h4>
-                    
-                    <?php if ($treatment['medical_history']): ?>
-                    <div class="mb-4">
-                        <h5 class="font-semibold text-red-700 mb-2">التاريخ المرضي</h5>
-                        <div class="p-3 bg-white border border-red-200 rounded">
-                            <p class="text-red-800 text-sm leading-relaxed"><?= nl2br(htmlspecialchars($treatment['medical_history'])) ?></p>
+                <!-- موعد المتابعة -->
+                <?php if ($next_state): ?>
+                    <section class="trx-card trx-follow <?= $next_state[0] ?>">
+                        <span class="trx-stat-icon"><i class="fas fa-calendar-check"></i></span>
+                        <div>
+                            <span class="trx-stat-label">موعد المتابعة</span>
+                            <strong><?= $date($next_date) ?></strong>
                         </div>
-                    </div>
-                    <?php endif; ?>
-                    
-                    <?php if ($treatment['allergies']): ?>
-                    <div>
-                        <h5 class="font-semibold text-red-700 mb-2">الحساسية</h5>
-                        <div class="p-3 bg-white border border-red-200 rounded">
-                            <p class="text-red-800 text-sm leading-relaxed"><?= nl2br(htmlspecialchars($treatment['allergies'])) ?></p>
-                        </div>
-                    </div>
-                    <?php endif; ?>
-                </div>
+                        <span class="trx-state"><?= $next_state[1] ?></span>
+                    </section>
                 <?php endif; ?>
 
-<!-- Previous Treatments - محدث -->
-<?php if (!empty($previous_treatments)): ?>
-<div class="bg-white rounded-lg shadow-lg p-6 fade-in info-card">
-    <h4 class="text-lg font-bold text-gray-800 mb-4">
-        <i class="fas fa-history text-purple-600 ml-2"></i>
-        العلاجات السابقة
-    </h4>
-    
-    <div class="space-y-3 max-h-64 overflow-y-auto">
-        <?php foreach ($previous_treatments as $prev_treatment): ?>
-            <div class="p-3 border border-gray-200 rounded-lg hover:bg-gray-50 transition">
-                <div class="flex justify-between items-start">
-                    <div class="flex-1">
-                        <h6 class="font-semibold text-gray-800 text-sm">
-                            <?= htmlspecialchars($treatment_types[$prev_treatment['treatment_type']] ?? $prev_treatment['treatment_type']) ?>
-                        </h6>
-                        <p class="text-xs text-gray-600 mt-1">
-                            <?= date('d/m/Y', strtotime($prev_treatment['treatment_date'])) ?>
-                        </p>
-                        <p class="text-xs text-gray-500 mt-1">
-                            د. <?= htmlspecialchars($prev_treatment['doctor_name']) ?>
-                        </p>
-                    </div>
-                    <div class="flex space-x-2 space-x-reverse">
-                        <a href="treatment_details.php?id=<?= $prev_treatment['id'] ?>" 
-                           class="text-blue-600 hover:text-blue-800 text-xs">
-                            <i class="fas fa-eye"></i>
-                        </a>
-                        <a href="treatments.php?action=edit&id=<?= $prev_treatment['id'] ?>" 
-                           class="text-purple-600 hover:text-purple-800 text-xs">
-                            <i class="fas fa-edit"></i>
-                        </a>
-                    </div>
-                </div>
-                <?php if ($prev_treatment['cost']): ?>
-                    <div class="text-xs text-gray-500 mt-2">
-                        <span class="font-medium"><?= number_format($prev_treatment['cost'], 2) ?> ليرة سورية</span>
-                        <span class="mr-2 px-1.5 py-0.5 rounded-full text-xs <?php
-                            echo match($prev_treatment['payment_status']) {
-                                'paid' => 'bg-green-100 text-green-700',
-                                'partial' => 'bg-yellow-100 text-yellow-700',
-                                'unpaid' => 'bg-red-100 text-red-700',
-                                default => 'bg-gray-100 text-gray-700'
-                            };
-                        ?>">
-                            <?php
-                            echo match($prev_treatment['payment_status']) {
-                                'paid' => 'مدفوع',
-                                'partial' => 'جزئي',
-                                'unpaid' => 'غير مدفوع',
-                                default => 'غير محدد'
-                            };
-                            ?>
-                        </span>
-                    </div>
+                <!-- علاجات سابقة -->
+                <?php if ($previous_treatments): ?>
+                    <section class="trx-card no-print">
+                        <div class="trx-head">
+                            <h2 class="trx-title"><i class="fas fa-history"></i> علاجات أخرى للمريض</h2>
+                            <a href="patient_profile.php?id=<?= $treatment['patient_id'] ?>#treatments" class="trx-link">عرض الكل</a>
+                        </div>
+                        <ul class="trx-history">
+                            <?php foreach ($previous_treatments as $prev): ?>
+                                <li>
+                                    <a href="treatment_details.php?id=<?= $prev['id'] ?>">
+                                        <span>
+                                            <b><?= htmlspecialchars($treatment_types[$prev['treatment_type']] ?? $prev['treatment_type']) ?></b>
+                                            <small><?= $date($prev['treatment_date']) ?> · د. <?= htmlspecialchars(preg_replace('/^د\.\s*/u', '', (string)$prev['doctor_name'])) ?></small>
+                                        </span>
+                                        <?php if ($prev['cost'] > 0): ?>
+                                            <span class="trx-history-cost">
+                                                <b><?= $money($prev['cost']) ?></b>
+                                                <small class="is-<?= htmlspecialchars((string)$prev['payment_status']) ?>"><?= $payment_texts[$prev['payment_status']] ?? 'غير محدد' ?></small>
+                                            </span>
+                                        <?php endif; ?>
+                                    </a>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </section>
                 <?php endif; ?>
-            </div>
-        <?php endforeach; ?>
-    </div>
-    
-    <div class="mt-4 pt-4 border-t">
-        <a href="patient_profile.php?id=<?= $treatment['patient_id'] ?>#treatments" 
-           class="text-purple-600 hover:text-purple-800 text-sm flex items-center">
-            <i class="fas fa-history ml-1"></i>
-            عرض جميع العلاجات
-        </a>
-    </div>
-</div>
-<?php endif; ?>
 
-                <!-- Treatment Status Card -->
-                <div class="bg-white rounded-lg shadow-lg p-6 fade-in info-card">
-                    <h4 class="text-lg font-bold text-gray-800 mb-4">
-                        <i class="fas fa-chart-line text-blue-600 ml-2"></i>
-                        حالة العلاج
-                    </h4>
-
-                    <div class="space-y-4">
-                        <!-- حالة العلاج -->
-                        <div class="p-3 rounded-lg <?php
-                            echo match($treatment['status']) {
-                                'completed' => 'bg-green-50 border border-green-200',
-                                'in_progress' => 'bg-yellow-50 border border-yellow-200',
-                                'scheduled' => 'bg-blue-50 border border-blue-200',
-                                'cancelled' => 'bg-red-50 border border-red-200',
-                                default => 'bg-gray-50 border border-gray-200'
-                            };
-                        ?>">
-                            <div class="flex items-center justify-between">
-                                <span class="text-sm font-medium text-gray-700">الحالة:</span>
-                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium <?php
-                                    echo match($treatment['status']) {
-                                        'completed' => 'bg-green-100 text-green-800',
-                                        'in_progress' => 'bg-yellow-100 text-yellow-800',
-                                        'scheduled' => 'bg-blue-100 text-blue-800',
-                                        'cancelled' => 'bg-red-100 text-red-800',
-                                        default => 'bg-gray-100 text-gray-800'
-                                    };
-                                ?>">
-                                    <?php
-                                    echo match($treatment['status']) {
-                                        'completed' => 'مكتمل',
-                                        'in_progress' => 'قيد التنفيذ',
-                                        'scheduled' => 'مجدول',
-                                        'cancelled' => 'ملغي',
-                                        default => 'غير محدد'
-                                    };
-                                    ?>
-                                </span>
-                            </div>
-                        </div>
-
-                        <!-- تقدم المراحل -->
-                        <?php if (!empty($treatment_stages)): ?>
-                        <div class="p-3 bg-gray-50 border border-gray-200 rounded-lg">
-                            <div class="flex items-center justify-between mb-2">
-                                <span class="text-sm font-medium text-gray-700">تقدم المراحل:</span>
-                                <span class="text-sm font-bold text-gray-800"><?= $stages_progress['completed'] ?>/<?= $stages_progress['total'] ?></span>
-                            </div>
-                            <div class="w-full bg-gray-200 rounded-full h-2">
-                                <div class="bg-blue-600 h-2 rounded-full transition-all duration-300"
-                                     style="width: <?= $stages_progress['percentage'] ?>%"></div>
-                            </div>
-                            <div class="text-xs text-gray-600 mt-1 text-center"><?= $stages_progress['percentage'] ?>% مكتمل</div>
-                        </div>
-                        <?php endif; ?>
-
-                        <!-- حالة الدفع -->
-                        <div class="p-3 bg-gray-50 border border-gray-200 rounded-lg">
-                            <div class="flex items-center justify-between">
-                                <span class="text-sm font-medium text-gray-700">حالة الدفع:</span>
-                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium <?= $payment_classes[$treatment['payment_status']] ?? 'bg-gray-100 text-gray-800' ?>">
-                                    <?= $payment_texts[$treatment['payment_status']] ?? 'غير محدد' ?>
-                                </span>
-                            </div>
-                            <?php if ($treatment['cost'] && $remaining_balance > 0): ?>
-                                <div class="mt-2 text-xs text-red-600">
-                                    متبقي: <?= number_format($remaining_balance, 2) ?> ليرة سورية
-                                </div>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Quick Actions -->
-                <div class="bg-white rounded-lg shadow-lg p-6 fade-in info-card">
-                    <h4 class="text-lg font-bold text-gray-800 mb-4">
-                        <i class="fas fa-bolt text-orange-600 ml-2"></i>
-                        إجراءات سريعة
-                    </h4>
-
-                    <div class="space-y-3">
-                        <!-- زر متابعة العلاج -->
-                        <?php if ($treatment['status'] != 'completed' && !empty($treatment_stages) && $stages_progress['percentage'] < 100): ?>
-                        <a href="treatment_new.php?complete_id=<?= $treatment['id'] ?>"
-                           class="w-full bg-green-500 hover:bg-green-600 text-white py-2 px-4 rounded-lg text-sm transition flex items-center justify-center">
-                            <i class="fas fa-play ml-2"></i>
-                            متابعة العلاج
-                        </a>
-                        <?php endif; ?>
-
-
-                        <!-- زر علاج جديد للمريض -->
-                        <a href="treatment_new.php?patient_id=<?= $treatment['patient_id'] ?>"
-                           class="w-full bg-purple-500 hover:bg-purple-600 text-white py-2 px-4 rounded-lg text-sm transition flex items-center justify-center">
-                            <i class="fas fa-plus ml-2"></i>
-                            علاج جديد للمريض
-                        </a>
-
-                        <!-- زر الملف الشخصي -->
-                        <a href="patient_profile.php?id=<?= $treatment['patient_id'] ?>"
-                           class="w-full bg-indigo-500 hover:bg-indigo-600 text-white py-2 px-4 rounded-lg text-sm transition flex items-center justify-center">
-                            <i class="fas fa-user-circle ml-2"></i>
-                            الملف الشخصي الكامل
-                        </a>
-
-                        <!-- زر إضافة دفعة -->
-                        <?php if ($treatment['cost'] && $remaining_balance > 0): ?>
-                        <a href="../nurse/patient_balance.php?action=add_payment&patient_id=<?= $treatment['patient_id'] ?>&treatment_id=<?= $treatment['id'] ?>"
-                           class="w-full bg-yellow-500 hover:bg-yellow-600 text-white py-2 px-4 rounded-lg text-sm transition flex items-center justify-center">
-                            <i class="fas fa-credit-card ml-2"></i>
-                            إضافة دفعة
-                        </a>
-                        <?php endif; ?>
-
-                        <!-- زر الطباعة -->
-                        <button onclick="window.print()"
-                                class="w-full bg-gray-500 hover:bg-gray-600 text-white py-2 px-4 rounded-lg text-sm transition flex items-center justify-center">
-                            <i class="fas fa-print ml-2"></i>
-                            طباعة التقرير
-                        </button>
-
-                        <!-- زر حذف العلاج (للطبيب المعالج) -->
-                        <?= deleteTreatmentButton($treatment, $treatment_type_name,
-                            'w-full bg-red-500 hover:bg-red-600 text-white py-2 px-4 rounded-lg text-sm transition flex items-center justify-center', '<i class="fas fa-trash-alt ml-2"></i> حذف العلاج') ?>
-
-                        <!-- معلومات الموعد القادم -->
-                        <?php if ($treatment['next_appointment_date'] && strtotime($treatment['next_appointment_date']) > time()): ?>
-                        <div class="w-full bg-blue-100 text-blue-800 py-2 px-4 rounded-lg text-sm text-center">
-                            <i class="fas fa-calendar-check ml-2"></i>
-                            موعد متابعة: <?= date('d/m/Y', strtotime($treatment['next_appointment_date'])) ?>
-                        </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
-            </div>
+                <!-- الحذف (للطبيب المعالج) -->
+                <?= deleteTreatmentButton($treatment, $treatment_type_name, 'trx-btn is-danger', '<i class="fas fa-trash-alt"></i> حذف العلاج') ?>
+            </aside>
         </div>
 
         <?php endif; ?>
-    </div>
-
-    <script>
-        // Print functionality with enhanced styling
-        window.addEventListener('beforeprint', function() {
-            // Add print styles
-            const printStyle = document.createElement('style');
-            printStyle.innerHTML = `
-                @media print {
-                    .no-print { display: none !important; }
-                    body { font-size: 12px; color: black; }
-                    .medical-alert { 
-                        background: #ffebee !important; 
-                        border: 2px solid #f44336 !important; 
-                    }
-                    .treatment-header {
-                        background: #e3f2fd !important;
-                        color: black !important;
-                    }
-                    .info-card { 
-                        break-inside: avoid; 
-                        box-shadow: none !important;
-                        border: 1px solid #ddd;
-                    }
-                    h1, h2, h3, h4 { color: black !important; }
-                    .sidebar { page-break-before: always; }
-                    table { font-size: 11px; }
-                }
-            `;
-            document.head.appendChild(printStyle);
-            
-            // Hide navigation and buttons
-            document.querySelectorAll('nav, header .space-x-4, .no-print').forEach(el => {
-                el.style.display = 'none';
-            });
-        });
-        
-        window.addEventListener('afterprint', function() {
-            // Restore display
-            document.querySelectorAll('nav, header .space-x-4, .no-print').forEach(el => {
-                el.style.display = '';
-            });
-        });
-        
-        // Scroll to medical alerts if present
-        if (document.querySelector('.medical-alert')) {
-            setTimeout(() => {
-                const alert = document.querySelector('.medical-alert');
-                alert.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                alert.style.animation = 'pulse 2s ease-in-out 3';
-            }, 1000);
-        }
-    </script>
-
-    <style media="print">
-        @page { 
-            margin: 1cm; 
-            size: A4;
-        }
-        .print-header {
-            text-align: center;
-            border-bottom: 2px solid #333;
-            padding-bottom: 20px;
-            margin-bottom: 30px;
-        }
-    </style>
+    </main>
+    <script src="../assets/js/dental-chart.js?v=<?= filemtime(__DIR__ . '/../assets/js/dental-chart.js') ?>"></script>
 </body>
 </html>

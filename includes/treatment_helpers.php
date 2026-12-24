@@ -66,3 +66,36 @@ function deleteTreatmentButton(array $t, $type_name, $class, $label) {
          . '<input type="hidden" name="treatment_id" value="' . (int)$t['id'] . '">'
          . '<button type="submit" class="' . $class . '" title="حذف العلاج">' . $label . '</button></form>';
 }
+
+// توحيد بيانات المراحل قبل الحفظ؛ تُحفظ المفاتيح بالصيغتين (title و title_ar ...) لتقرأها كل الصفحات
+function cleanStages($value) {
+    $stages = is_string($value) ? json_decode($value, true) : $value;
+    $clean = [];
+    foreach (is_array($stages) ? array_values($stages) : [] as $s) {
+        if (!is_array($s)) {
+            continue;
+        }
+        $title = trim((string)($s['title_ar'] ?? $s['title'] ?? ''));
+        $title = $title !== '' ? $title : 'المرحلة ' . (count($clean) + 1);
+        $description = trim((string)($s['description_ar'] ?? $s['description'] ?? ''));
+        $duration = trim((string)($s['duration_ar'] ?? $s['duration'] ?? ''));
+        $completed = !empty($s['completed']);
+        $stage = [
+            'index' => count($clean),
+            'title' => $title, 'title_ar' => $title,
+            'description' => $description, 'description_ar' => $description,
+            'duration' => $duration, 'duration_ar' => $duration,
+            'completed' => $completed,
+            'completedDate' => $completed ? normalizeStageDate($s['completedDate'] ?? null) : null,
+            'notes' => mb_substr(trim((string)($s['notes'] ?? '')), 0, 1000),
+        ];
+        if (!empty($s['option_id'])) {
+            $stage['option_id'] = (int)$s['option_id'];
+        }
+        if (!empty($s['skipped'])) {
+            $stage['skipped'] = true;
+        }
+        $clean[] = $stage;
+    }
+    return $clean;
+}

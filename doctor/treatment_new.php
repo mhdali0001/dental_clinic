@@ -1,8 +1,13 @@
 <?php
-session_start();
+// صفحة العلاج: جديد، إكمال (?complete_id=)، وتعديل (يضمّها treatments.php?action=edit بعد معالجة الحفظ)
+$edit_mode = isset($treatment_to_edit);
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
 require_once '../config/database.php';
 require_once '../includes/functions.php';
 require_once '../includes/followup_helpers.php';
+require_once '../includes/treatment_helpers.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
 checkLogin('doctor');
@@ -13,7 +18,7 @@ $pdo = $db->getConnection();
 
 $doctor_id = $_SESSION['user_id'];
 $success_message = '';
-$error_message = '';
+$error_message = $edit_mode ? $error_message : ''; // خطأ حفظ التعديل
 // تاريخ اليوم من MySQL كما في باقي الصفحات (توقيت PHP قد يختلف عنه)
 $today = $pdo->query("SELECT CURDATE()")->fetchColumn();
 
@@ -44,39 +49,6 @@ function parseTeeth($value) {
 function validDate($value) {
     $date = DateTime::createFromFormat('!Y-m-d', (string)$value);
     return $date && $date->format('Y-m-d') === $value;
-}
-
-// توحيد بيانات المراحل قبل الحفظ؛ تُحفظ المفاتيح بالصيغتين (title و title_ar ...) لتقرأها كل الصفحات
-function cleanStages($value) {
-    $stages = is_string($value) ? json_decode($value, true) : $value;
-    $clean = [];
-    foreach (is_array($stages) ? array_values($stages) : [] as $s) {
-        if (!is_array($s)) {
-            continue;
-        }
-        $title = trim((string)($s['title_ar'] ?? $s['title'] ?? ''));
-        $title = $title !== '' ? $title : 'المرحلة ' . (count($clean) + 1);
-        $description = trim((string)($s['description_ar'] ?? $s['description'] ?? ''));
-        $duration = trim((string)($s['duration_ar'] ?? $s['duration'] ?? ''));
-        $completed = !empty($s['completed']);
-        $stage = [
-            'index' => count($clean),
-            'title' => $title, 'title_ar' => $title,
-            'description' => $description, 'description_ar' => $description,
-            'duration' => $duration, 'duration_ar' => $duration,
-            'completed' => $completed,
-            'completedDate' => $completed ? normalizeStageDate($s['completedDate'] ?? null) : null,
-            'notes' => mb_substr(trim((string)($s['notes'] ?? '')), 0, 1000),
-        ];
-        if (!empty($s['option_id'])) {
-            $stage['option_id'] = (int)$s['option_id'];
-        }
-        if (!empty($s['skipped'])) {
-            $stage['skipped'] = true;
-        }
-        $clean[] = $stage;
-    }
-    return $clean;
 }
 
 // إغلاق المراحل عند إكمال العلاج؛ ما لم يُنفَّذ منها يُعلَّم كذلك
@@ -465,7 +437,7 @@ try {
         WHERE status = 'active' OR id = ?
         ORDER BY name
     ");
-    $stmt->execute([$view_treatment['patient_id'] ?? 0]);
+    $stmt->execute([$view_treatment['patient_id'] ?? $treatment_to_edit['patient_id'] ?? 0]);
     $patients = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
         if ($p['date_of_birth']) {
@@ -571,6 +543,32 @@ if ($view_mode) {
             $initial['cost'] = postedCost() ?? $initial['cost'];
         }
     }
+} elseif ($edit_mode) {
+    // تعديل علاج محفوظ (بالقيم المُدخلة إن تعذّر الحفظ)
+    $saved_stages = cleanStages($treatment_to_edit['treatment_stages'] ?? '[]');
+    $option_ids = json_decode($_POST['option_ids'] ?? '', true);
+    if (!is_array($option_ids)) {
+        $option_ids = array_column($saved_stages, 'option_id');
+        foreach ($options_by_type[$treatment_to_edit['treatment_type']] ?? [] as $o) {
+            if (mb_strpos((string)$treatment_to_edit['treatment_details'], $o['name']) !== false) {
+                $option_ids[] = $o['id'];
+            }
+        }
+    }
+    $type_names = array_column($types, 'name', 'code');
+    $initial = array_merge($initial, [
+        'patientId' => (int)$treatment_to_edit['patient_id'],
+        'teeth' => parseTeeth(preg_split('/[\s,،]+/u', latinDigits($treatment_to_edit['teeth']), -1, PREG_SPLIT_NO_EMPTY)),
+        'type' => $treatment_to_edit['treatment_type'],
+        'typeName' => $type_names[$treatment_to_edit['treatment_type']] ?? $treatment_to_edit['treatment_type'],
+        'options' => array_values(array_unique(array_map('intval', $option_ids))),
+        'stages' => $saved_stages,
+        'date' => $treatment_to_edit['treatment_date'],
+        'cost' => is_numeric($treatment_to_edit['cost']) ? $treatment_to_edit['cost'] : null,
+        'fields' => array_map('strval', array_intersect_key($treatment_to_edit, array_flip([...TEXT_FIELDS, 'completion_notes']))),
+        'followup' => ['period' => '', 'date' => (string)$treatment_to_edit['next_appointment_date']],
+        'paid' => treatmentPaidAmounts($treatment_to_edit['patient_id'])[$treatment_to_edit['id']] ?? 0,
+    ]);
 } elseif ($form_post) {
     // إعادة تعبئة النموذج بعد خطأ في الحفظ
     $option_ids = json_decode($_POST['option_ids'] ?? '[]', true);
@@ -606,7 +604,7 @@ if ($view_mode) {
 }
 
 $page_data = [
-    'mode' => $view_mode ? 'complete' : 'new',
+    'mode' => $view_mode ? 'complete' : ($edit_mode ? 'edit' : 'new'),
     'today' => $today,
     'patients' => $patients,
     'appointments' => $appointments,
@@ -625,6 +623,10 @@ if ($view_mode) {
     $pageTitle = 'إكمال العلاج';
     $pageIcon = 'fas fa-check-circle';
     $pageSubtitle = 'المريض: ' . $patient_name . ' · ' . $view_treatment['type_name'] . ' — تابع المراحل ثم أنهِ العلاج';
+} elseif ($edit_mode) {
+    $pageTitle = 'تعديل العلاج';
+    $pageIcon = 'fas fa-edit';
+    $pageSubtitle = 'المريض: ' . $treatment_to_edit['patient_name'] . ' — عدّل ما تريد ثم احفظ التعديلات';
 } else {
     $pageTitle = 'علاج جديد';
     $pageIcon = 'fas fa-tooth';
@@ -659,11 +661,11 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         <?php endif; ?>
 
         <form method="POST" id="treatmentForm" class="tx" novalidate>
-            <input type="hidden" name="action" id="txAction" value="<?= $view_mode ? 'complete_treatment' : 'save_treatment' ?>">
+            <input type="hidden" name="action" id="txAction" value="<?= $view_mode ? 'complete_treatment' : ($edit_mode ? 'edit' : 'save_treatment') ?>">
             <?php if ($view_mode): ?>
                 <input type="hidden" name="treatment_id" value="<?= (int)$view_treatment['id'] ?>">
                 <input type="hidden" name="force_complete" id="forceComplete" value="">
-            <?php else: ?>
+            <?php elseif (!$edit_mode): ?>
                 <input type="hidden" name="complete_now" id="completeNow" value="">
                 <input type="hidden" name="form_token" value="<?= bin2hex(random_bytes(16)) ?>">
             <?php endif; ?>
@@ -674,7 +676,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
 
             <!-- ============ المريض والموعد ============ -->
             <section class="card">
-                <h2 class="card-title"><i class="fas fa-user"></i>المريض والموعد</h2>
+                <h2 class="card-title"><i class="fas fa-user"></i><?= $edit_mode ? 'المريض والطبيب' : 'المريض والموعد' ?></h2>
                 <div class="patient-row">
                     <div>
                         <label class="lbl" for="patientSearch">المريض <span class="req">*</span></label>
@@ -689,7 +691,17 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                         <div class="patient-chip" id="patientChip" hidden></div>
                         <div class="medical" id="medicalAlert" hidden></div>
                     </div>
-                    <div<?= $view_mode ? ' hidden' : '' ?>>
+                    <?php if ($edit_mode): ?>
+                    <div>
+                        <label class="lbl" for="editDoctor">الطبيب المعالج <span class="req">*</span></label>
+                        <select class="select" id="editDoctor" name="doctor_id">
+                            <?php foreach ($edit_doctors as $id => $name): ?>
+                                <option value="<?= $id ?>"<?= (int)$treatment_to_edit['doctor_id'] === $id ? ' selected' : '' ?>><?= htmlspecialchars(doctorLabel($name)) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <?php endif; ?>
+                    <div<?= $view_mode || $edit_mode ? ' hidden' : '' ?>>
                         <label class="lbl" for="appointment">الموعد <span class="optional">(اختياري)</span></label>
                         <select class="select" id="appointment" name="appointment_id" disabled>
                             <option value="">اختر المريض أولاً</option>
@@ -738,6 +750,9 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                         <ul class="list" id="dcList"></ul>
                     </aside>
                 </div>
+                <?php if ($edit_mode && ($legacy_teeth = array_filter($saved_teeth, fn($t) => !validToothNumber($t)))): ?>
+                    <div class="hint" style="padding: 0 16px 14px;">أرقام محفوظة بترقيم قديم لا تظهر على المخطط: <?= htmlspecialchars(implode('، ', $legacy_teeth)) ?> — تبقى كما هي ما لم تغيّر التحديد.</div>
+                <?php endif; ?>
             </div>
 
             <!-- ============ نوع العلاج / التفاصيل / المراحل ============ -->
@@ -788,7 +803,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                     </section>
 
                     <section class="card">
-                        <h2 class="card-title"><i class="fas fa-hand-holding-dollar"></i>الدفعة<span class="pay-state" id="payState" hidden></span></h2>
+                        <h2 class="card-title"><i class="fas fa-hand-holding-dollar"></i><?= $edit_mode ? 'الدفعات' : 'الدفعة' ?><span class="pay-state" id="payState" hidden></span></h2>
                         <div class="seg3" id="payModes" role="radiogroup" aria-label="تسجيل دفعة مع العلاج">
                             <label class="pill"><input type="radio" name="payment_mode" value="" checked><span>بدون دفعة<small>تُسجَّل لاحقاً</small></span></label>
                             <label class="pill"><input type="radio" name="payment_mode" value="partial"><span>دفعة جزئية<small>تحديد المبلغ</small></span></label>
@@ -839,6 +854,12 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                             </div>
                             <div class="hint"><i class="fas fa-circle-info"></i> تُسجَّل الدفعة بتاريخ اليوم وترتبط بهذا العلاج في حساب المريض.</div>
                         </div>
+                        <?php if ($edit_mode): ?>
+                        <div class="total-foot">
+                            <a class="link" target="_blank" href="patient_profile.php?id=<?= (int)$treatment_to_edit['patient_id'] ?>#accounts"><i class="fas fa-file-invoice-dollar"></i> حساب المريض وتعديل الدفعات</a>
+                            <a class="link" target="_blank" href="../nurse/patient_balance.php?action=add_payment&amp;patient_id=<?= (int)$treatment_to_edit['patient_id'] ?>&amp;treatment_id=<?= (int)$treatment_to_edit['id'] ?>"><i class="fas fa-plus"></i> تسجيل دفعة</a>
+                        </div>
+                        <?php endif; ?>
                     </section>
 
                     <section class="card">
@@ -879,9 +900,10 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                         <div class="grid2" style="margin-top: 14px;">
                             <div>
                                 <label class="lbl" for="fDate">موعد المتابعة</label>
-                                <input class="field" type="date" id="fDate" name="next_appointment_date" min="<?= $today ?>">
+                                <input class="field" type="date" id="fDate" name="next_appointment_date"<?php if (!$edit_mode || (string)$treatment_to_edit['next_appointment_date'] === '' || $treatment_to_edit['next_appointment_date'] >= $today): ?> min="<?= $today ?>"<?php endif; ?>>
                                 <div class="hint" id="fHint">اختر مدة أعلاه أو حدد تاريخاً بنفسك.</div>
                             </div>
+                            <?php if (!$edit_mode): ?>
                             <div>
                                 <label class="lbl" for="fPriority">أولوية المتابعة</label>
                                 <select class="select" id="fPriority" name="follow_up_priority">
@@ -890,9 +912,12 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                                     <?php endforeach; ?>
                                 </select>
                             </div>
+                            <?php endif; ?>
                         </div>
+                        <?php if (!$edit_mode): ?>
                         <label class="lbl" for="fNotes" style="margin-top: 14px;">ملاحظات المتابعة <span class="optional">(اختياري)</span></label>
                         <input class="field" type="text" id="fNotes" name="follow_up_notes" maxlength="500" placeholder="مثال: فحص التئام الجرح">
+                        <?php endif; ?>
                     </section>
                     <?php endif; ?>
                 </div>
@@ -902,7 +927,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                     <div class="progress" aria-hidden="true"><i id="progBar"></i></div>
                     <div class="prog-meta"><span id="progText"></span><span id="progTime"></span></div>
                     <ol class="stages" id="stages"></ol>
-                    <?php if ($view_mode): ?>
+                    <?php if ($view_mode || ($edit_mode && $edit_completed)): ?>
                         <label class="lbl" for="completionNotes" style="margin-top: 14px;">ملاحظات إنهاء العلاج <span class="optional">(اختياري)</span></label>
                         <textarea class="field" id="completionNotes" name="completion_notes" placeholder="تُحفظ مع العلاج عند إكماله"></textarea>
                     <?php endif; ?>
@@ -913,8 +938,10 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             <div class="savebar">
                 <div class="savebar-in">
                     <div class="sum" id="saveSum" aria-live="polite"></div>
-                    <a href="treatments.php" class="btn">إلغاء</a>
-                    <?php if ($view_mode): ?>
+                    <a href="<?= htmlspecialchars($edit_mode ? $edit_back_url : 'treatments.php') ?>" class="btn">إلغاء</a>
+                    <?php if ($edit_mode): ?>
+                        <button type="submit" class="btn primary"><i class="fas fa-floppy-disk"></i> حفظ التعديلات</button>
+                    <?php elseif ($view_mode): ?>
                         <button type="button" class="btn" id="saveProgressBtn"><i class="fas fa-save"></i> حفظ التقدم</button>
                         <button type="submit" class="btn indigo" name="after_complete" value="new_treatment"><i class="fas fa-forward"></i> إنهاء وبدء علاج جديد</button>
                         <button type="submit" class="btn primary" id="completeBtn"><i class="fas fa-check"></i> <span id="completeLabel">إكمال العلاج</span></button>
@@ -936,7 +963,9 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
     (function () {
         const DATA = <?= json_encode($page_data, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const RO = DATA.mode === 'complete'; // إكمال علاج محفوظ: البيانات للعرض والمراحل قابلة للتقدم
+        const EDIT = DATA.mode === 'edit'; // تعديل علاج محفوظ: كل البيانات قابلة للتغيير
         const init = DATA.initial;
+        let saved = null; // نوع العلاج المحفوظ وخياراته ومراحله (للعودة إليها عند التعديل)
         const COST_OPEN = init.costOpen; // علاج محفوظ بلا تكلفة: تُدخل عند إكماله
         const $ = s => document.querySelector(s);
         const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -964,7 +993,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                 const meta = [p.phone && '\u200E' + p.phone, p.age !== null ? `العمر ${p.age} سنة` : ''].filter(Boolean).join('، ');
                 chip.innerHTML = `<div class="av">${esc(p.name.trim()[0] || '؟')}</div>
                     <div class="t"><a href="patient_profile.php?id=${p.id}" target="_blank" rel="noopener">${esc(p.name)}</a><small>${esc(meta)}</small></div>
-                    ${RO ? '' : '<button type="button" class="x" aria-label="تغيير المريض"><i class="fas fa-xmark"></i></button>'}`;
+                    ${RO || EDIT ? '' : '<button type="button" class="x" aria-label="تغيير المريض"><i class="fas fa-xmark"></i></button>'}`;
                 chip.querySelector('.x')?.addEventListener('click', () => {
                     patientSelect.value = '';
                     patientSelect.dispatchEvent(new Event('change'));
@@ -1013,7 +1042,16 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         /* ---------- نوع العلاج وخياراته ---------- */
         $('#types').innerHTML = DATA.types.map(t => `<button type="button" class="type" data-t="${esc(t.code)}" aria-pressed="false">
                 <span class="ti"><i class="${esc(t.icon)}"></i></span><span><b>${esc(t.name)}</b><small>${esc(t.desc)}</small></span></button>`).join('');
-        $('#types').addEventListener('click', e => { const b = e.target.closest('.type'); if (b && !RO) pickType(b.dataset.t); });
+        $('#types').addEventListener('click', e => { const b = e.target.closest('.type'); if (!b || RO) return;
+            if (EDIT && b.dataset.t === $('#treatmentType').value) return;
+            if (EDIT && saved && b.dataset.t === saved.type) {
+                pickType(saved.type, saved.options);
+                stages = saved.stages.map(s => ({ ...s }));
+                renderStages();
+            } else {
+                pickType(b.dataset.t);
+            }
+        });
 
         function pickType(code, optionIds) {
             type = DATA.types.find(t => t.code === code) || null;
@@ -1088,7 +1126,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             const autoBtn = $('#costAuto');
             autoBtn.hidden = total <= 0 || (RO ? !COST_OPEN || costNow() === Math.round(total) : !costManual);
             autoBtn.textContent = `احتساب تلقائي (${money(total)})`;
-            $('#costHint').textContent = RO ? (COST_OPEN ? 'لم تُسجَّل تكلفة لهذا العلاج، يمكنك إدخالها هنا.' : '') : (type && selectedOptions().length && sub === 0 ? 'لا يوجد سعر محدد لهذه الخيارات، أدخل التكلفة الإجمالية.' : (costManual ? 'تكلفة معدّلة يدوياً.' : ''));
+            $('#costHint').textContent = RO ? (COST_OPEN ? 'لم تُسجَّل تكلفة لهذا العلاج، يمكنك إدخالها هنا.' : '') : (type && selectedOptions().length && sub === 0 ? 'لا يوجد سعر محدد لهذه الخيارات، أدخل التكلفة الإجمالية.' : (costManual && costInput.value !== '' ? 'تكلفة معدّلة يدوياً.' : ''));
             renderPayment();
             summary();
         }
@@ -1103,7 +1141,12 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         const payMode = () => document.querySelector('input[name="payment_mode"]:checked')?.value || '';
         const payNow = () => ({ full: payDue(), partial: MoneyInput.value(payAmountInput) })[payMode()] || 0;
         // عند الإكمال يبقى الحساب ظاهراً ليرى الطبيب المتبقي قبل أن يختار
-        if (RO) $('#payModes').before($('#paySum'));
+        if (RO || EDIT) $('#payModes').before($('#paySum'));
+        if (EDIT) {
+            // ملخص الدفعات فقط: تسجيلها وتعديلها من حساب المريض
+            $('#payFigs .now').hidden = true;
+            $('#payBeforeBox').firstChild.textContent = 'المدفوع';
+        }
         function payIssue() {
             const cost = costNow(), due = payDue();
             if (!payMode()) return '';
@@ -1117,14 +1160,14 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             if (settled) document.querySelector('input[name="payment_mode"][value=""]').checked = true;
             const mode = payMode(), issue = payIssue(), paid = issue ? 0 : payNow(), left = cents(due - paid);
             const untouched = mode === 'partial' && cost > 0 && payAmountInput.value === ''; // لم يُكتب المبلغ بعد: ليس خطأً
-            $('#payModes').hidden = settled;
+            $('#payModes').hidden = settled || EDIT;
             $('#payBody').hidden = !mode;
             $('#payAmountBox').hidden = mode !== 'partial';
             $('#paySum').hidden = cost <= 0 || (!RO && !!issue);
             $('#payCost').textContent = money(cost);
-            $('#payBefore').textContent = money(before);
-            $('#payBeforeBox').hidden = before <= 0;
-            $('#payFigs').classList.toggle('has-before', before > 0);
+            $('#payBefore').textContent = money(EDIT ? init.paid : before);
+            $('#payBeforeBox').hidden = !EDIT && before <= 0;
+            $('#payFigs').classList.toggle('has-before', !EDIT && before > 0);
             $('#payNow').textContent = money(paid);
             $('#payLeft').textContent = money(left);
             $('#paySum').classList.toggle('is-full', left <= 0);
@@ -1143,7 +1186,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             state.className = 'pay-state is-' + key;
             state.textContent = { none: 'غير مدفوع', part: 'مدفوع جزئياً', full: 'مدفوع بالكامل' }[key];
             if (RO) $('#completeLabel').textContent = mode ? 'إكمال مع الدفعة' : 'إكمال العلاج';
-            else $('#saveLabel').textContent = mode ? 'حفظ العلاج والدفعة' : 'حفظ العلاج';
+            else if (!EDIT) $('#saveLabel').textContent = mode ? 'حفظ العلاج والدفعة' : 'حفظ العلاج';
         }
         document.querySelectorAll('input[name="payment_mode"]').forEach(r => r.addEventListener('change', () => {
             calc();
@@ -1184,11 +1227,13 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         });
         function buildStages() {
             const prev = new Map(stages.map(s => [s.key, s]));
-            stages = selectedOptions().flatMap(o => o.stages.map((st, i) => {
+            // مراحل قديمة غير مرتبطة بخيار تبقى مع نوع العلاج المحفوظ
+            const loose = EDIT && type?.code === init.type ? stages.filter(s => !s.option_id) : [];
+            stages = loose.concat(selectedOptions().flatMap(o => o.stages.map((st, i) => {
                 const key = o.id + ':' + i, old = prev.get(key);
                 return { key, option_id: o.id, optName: o.name, title: st.title, description: st.desc, duration: st.duration,
-                         completed: old ? old.completed : false, completedDate: old ? old.completedDate : null, notes: old ? old.notes : '', bulk: !!old?.bulk };
-            }));
+                         completed: old ? old.completed : false, completedDate: old ? old.completedDate : null, notes: old ? old.notes : '', skipped: !!old?.skipped, bulk: !!old?.bulk };
+            })));
             renderStages();
         }
         function renderStages() {
@@ -1228,7 +1273,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             $('#stagesAll').hidden = !total;
             $('#stagesAll').innerHTML = allStagesDone() ? '<i class="fas fa-rotate-left"></i> تراجع' : '<i class="fas fa-check-double"></i> إكمال الكل';
             // علاج جديد اكتملت كل مراحله يُحفظ مكتملاً
-            if (!RO) $('#saveBtn').hidden = allStagesDone();
+            if (!RO && !EDIT) $('#saveBtn').hidden = allStagesDone();
             syncStages();
             summary();
         }
@@ -1297,6 +1342,19 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
 
         $('#treatmentForm').addEventListener('submit', e => {
             syncStages();
+            if (EDIT) {
+                const missing = [];
+                if (!window.DentalChart.get().length && init.teeth.length) missing.push('الأسنان');
+                if (!$('#treatmentType').value) missing.push('نوع العلاج');
+                if (!$('#tDate').value) missing.push('تاريخ العلاج');
+                if (missing.length || saving) {
+                    e.preventDefault();
+                    if (!saving) showError('أكمل قبل الحفظ: ' + missing.join('، '));
+                    return;
+                }
+                setSaving(true);
+                return;
+            }
             if (!RO) {
                 const missing = [];
                 if (!patientSelect.value) missing.push('المريض');
@@ -1387,14 +1445,16 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             const el = document.querySelector(`[name="${name}"]`);
             if (el) el.value = value;
         });
-        detailsDirty = !!(init.fields && init.fields.treatment_details);
+        // عند التعديل تبقى التفاصيل تتبع الخيارات ما لم تكن مكتوبة يدوياً
+        const optionNames = (DATA.types.find(t => t.code === init.type)?.options || []).filter(o => (init.options || []).includes(o.id)).map(o => o.name).join('، ');
+        detailsDirty = EDIT ? (init.fields.treatment_details || '') !== optionNames : !!(init.fields && init.fields.treatment_details);
         if (['symptoms', 'diagnosis', 'medications', 'notes'].some(k => (init.fields || {})[k])) $('#moreDetails').open = true;
         if ((init.fields || {}).agreed_cost_note) $('#agreedBox').open = true;
 
         if (init.patientId && patientById(init.patientId)) {
             patientSelect.value = String(init.patientId);
             search.sync();
-            showPatient(!RO && !init.dentition && !init.teeth.length);
+            showPatient(!RO && !EDIT && !init.dentition && !init.teeth.length);
             if (init.appointmentId) $('#appointment').value = String(init.appointmentId);
         } else {
             showPatient(false);
@@ -1414,19 +1474,23 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         $('#discount').value = init.discount || 0;
         if (init.type) pickType(init.type, init.options || []);
         if (init.stages && init.stages.length) {
-            stages = init.stages.map((s, i) => ({ key: (s.option_id || 'saved') + ':' + i, option_id: s.option_id || null,
+            const seen = {}; // ترتيب المرحلة ضمن خيارها، كما في buildStages
+            stages = init.stages.map(s => ({ key: (s.option_id || 'saved') + ':' + (seen[s.option_id] = (seen[s.option_id] ?? -1) + 1), option_id: s.option_id || null,
                 optName: (type?.options.find(o => o.id === s.option_id) || {}).name || '',
                 title: s.title_ar || s.title, description: s.description_ar || s.description || '', duration: s.duration_ar || s.duration || '',
                 completed: !!s.completed, completedDate: s.completedDate || null, notes: s.notes || '', skipped: !!s.skipped }));
         }
         renderStages();
+        if (EDIT) saved = { type: init.type, options: init.options, stages: stages.map(s => ({ ...s })) };
 
         if (init.followup && fDate) {
             const r = document.querySelector(`input[name="follow_up_period"][value="${init.followup.period}"]`);
             if (r) r.checked = true;
             fDate.value = init.followup.date || '';
-            $('#fPriority').value = init.followup.priority || 'normal';
-            $('#fNotes').value = init.followup.notes || '';
+            if ($('#fPriority')) {
+                $('#fPriority').value = init.followup.priority || 'normal';
+                $('#fNotes').value = init.followup.notes || '';
+            }
         }
         if (init.payment) {
             const mode = document.querySelector(`input[name="payment_mode"][value="${init.payment.mode}"]`);
@@ -1442,6 +1506,9 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             // البيانات الأساسية للعرض فقط؛ تُحفظ المراحل وتفاصيل العلاج وملاحظات الإنهاء
             document.querySelectorAll('.type, input[name="dentition_type"], #discount, #tDate, #symptoms, #diagnosis, #meds, #notes' + (COST_OPEN ? '' : ', #costInput'))
                 .forEach(el => { el.disabled = true; });
+        } else if (EDIT) {
+            // لا تتغير تكلفة محفوظة (أو فارغة) إلا إذا كانت محسوبة تلقائياً
+            costManual = !(costNow() > 0 && costNow() === Math.round(autoCost().total));
         } else if (costManual && costNow() === Math.round(autoCost().total)) {
             costManual = false; // نموذج أُعيد بعد خطأ وتكلفته محسوبة تلقائياً: تبقى تتبع عدد الأسنان
         }

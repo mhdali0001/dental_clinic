@@ -240,63 +240,6 @@ if ($patient) {
     $treatments_with_cost = array_values(array_filter($treatments, fn($t) => (float)$t['cost'] > 0 || (string)($t['agreed_cost_note'] ?? '') !== ''));
 }
 
-// ---------- مخطط الأسنان (قوسان على شكل بيضاوي كما في التصميم) ----------
-// الفك العلوي أعلى البيضاوي والسفلي أسفله؛ يمين المريض على يسار الناظر (مثل مخطط إضافة العلاج)
-function toothChartSvg(array $tooth_state, array $teeth, array $tooth_names) {
-    $cx = 105; $cy = 165; $rx = 80; $ry = 138; $gap = 0.13;
-    // عرض السن على القوس حسب نوعه (الأضراس أعرض)
-    $weight = fn($n) => [1 => 0.82, 2 => 0.82, 3 => 0.95, 4 => 1.0, 5 => 1.0, 6 => 1.22, 7 => 1.18, 8 => 1.1][$n % 10];
-    $arches = [
-        'upper' => [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28],
-        'lower' => [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38],
-    ];
-    $svg = '';
-    foreach ($arches as $arch => $order) {
-        $sign = $arch === 'upper' ? -1 : 1;
-        // نقاط على نصف البيضاوي من اليسار إلى اليمين، مع طول القوس التراكمي
-        $points = [];
-        $length = 0;
-        $prev = null;
-        for ($i = 0; $i <= 400; $i++) {
-            $a = M_PI - $gap - (M_PI - 2 * $gap) * $i / 400;
-            $p = [$cx + $rx * cos($a), $cy + $sign * $ry * sin($a)];
-            if ($prev) {
-                $length += hypot($p[0] - $prev[0], $p[1] - $prev[1]);
-            }
-            $points[] = [$p[0], $p[1], $length];
-            $prev = $p;
-        }
-        $total_weight = array_sum(array_map($weight, $order));
-        $offset = 0;
-        foreach ($order as $n) {
-            $w = $weight($n);
-            $target = ($offset + $w / 2) / $total_weight * $length;
-            $offset += $w;
-            foreach ($points as $pt) {
-                if ($pt[2] >= $target) break;
-            }
-            $r = $w / $total_weight * $length / 2 - 1.2;
-            $state = $tooth_state[(string)$n] ?? 'none';
-            $title = 'السن ' . $n . (isset($tooth_names[$n]) ? ' — ' . $tooth_names[$n] : '');
-            foreach ($teeth[(string)$n] ?? [] as $t) {
-                $title .= "\n" . $t['type_name'] . ' (' . ($t['state'] === 'completed' ? 'مكتمل' : 'قيد العلاج') . ') ' . date('d/m/Y', strtotime($t['treatment_date']));
-            }
-            $svg .= sprintf(
-                '<g class="edsm-tooth is-%s"%s><title>%s</title><circle cx="%.1f" cy="%.1f" r="%.1f"/><text x="%.1f" y="%.1f">%d</text></g>',
-                $state,
-                $state === 'none' ? '' : ' data-tooth="' . $n . '" tabindex="0" role="button"',
-                htmlspecialchars($title),
-                $pt[0], $pt[1], $r, $pt[0], $pt[1] + 3, $n
-            );
-        }
-    }
-    $svg .= '<text class="edsm-tooth-side" x="' . ($cx - $rx + 26) . '" y="' . ($cy + 4) . '">يمين</text>';
-    $svg .= '<text class="edsm-tooth-side" x="' . ($cx + $rx - 26) . '" y="' . ($cy + 4) . '">يسار</text>';
-    $svg .= '<text class="edsm-tooth-jaw" x="' . $cx . '" y="' . ($cy - 58) . '">الفك العلوي</text>';
-    $svg .= '<text class="edsm-tooth-jaw" x="' . $cx . '" y="' . ($cy + 64) . '">الفك السفلي</text>';
-    return '<svg class="edsm-tooth-chart" viewBox="0 0 210 330" role="img" aria-label="مخطط الأسنان">' . $svg . '</svg>';
-}
-
 // Header configuration
 $pageTitle = $patient ? 'ملف المريض: ' . $patient['name'] : 'ملف المريض';
 $pageTitleHtml = $patient
@@ -307,7 +250,9 @@ $pageSubtitle = $patient
     ? 'مسجل منذ ' . date('d/m/Y', strtotime($patient['registration_date'])) . ($last_visit ? ' · آخر زيارة ' . date('d/m/Y', strtotime($last_visit)) : '')
     : 'تفاصيل المريض والتاريخ المرضي';
 $pageHeadActions = $patient
-    ? '<button type="button" onclick="window.print()" class="edsm-btn edsm-btn-ghost edsm-btn-lg no-print"><i class="fas fa-print"></i> طباعة الملف</button>'
+    ? '<button type="button" onclick="window.print()" class="pp-print no-print" title="طباعة الملف أو حفظه PDF (Ctrl+P)">'
+      . '<span class="pp-print-icon"><i class="fas fa-print"></i></span>'
+      . '<span><strong>طباعة الملف</strong><small>ورق A4 أو حفظ PDF</small></span></button>'
     : '';
 $breadcrumbs = null;
 $currentPage = 'patients';
@@ -320,16 +265,10 @@ $currentPage = 'patients';
     <title><?= htmlspecialchars($pageTitle) ?> - عيادة الأسنان</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        @media print {
-            .edsm-topbar-wrap, .edsm-nav, .no-print, .edsm-page-head-actions, .edsm-tabs { display: none !important; }
-            .edsm-tab-panel[hidden] { display: block !important; margin-top: 18px; }
-            .edsm-card { box-shadow: none !important; break-inside: avoid; }
-            body { background: #fff !important; }
-        }
-    </style>
+    <link href="../assets/css/treatment-form.css?v=<?= filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?>" rel="stylesheet">
+    <link href="../assets/css/patient-profile.css?v=<?= filemtime(__DIR__ . '/../assets/css/patient-profile.css') ?>" rel="stylesheet">
 </head>
-<body class="bg-gray-50">
+<body class="bg-gray-50 pp-body">
     <?php include 'includes/doctor_header.php'; ?>
 
     <?php if (!$patient): ?>
@@ -342,7 +281,20 @@ $currentPage = 'patients';
         </div>
     <?php else: ?>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div class="pp-page max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <!-- ترويسة التقرير المطبوع -->
+        <header class="pp-letterhead">
+            <div class="pp-letterhead-brand">
+                <img src="../assets/img/edsm-icon.png" alt="">
+                <div><strong>EDSM</strong><span>Dental Clinic Management System</span></div>
+            </div>
+            <div class="pp-letterhead-meta">
+                <h2>الملف الطبي للمريض</h2>
+                <div>رقم الملف: <span class="edsm-num"><?= $file_number ?></span> · تاريخ الطباعة: <span class="edsm-num"><?= date('d/m/Y', strtotime($today)) ?></span></div>
+                <div>الطبيب: <?= htmlspecialchars(doctorLabel($_SESSION['user_name'] ?? $_SESSION['full_name'] ?? '')) ?></div>
+            </div>
+        </header>
+
         <?php if ($profile_success_message): ?>
             <div class="no-print bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded-lg mb-5">
                 <i class="fas fa-check-circle ml-1"></i> <?= htmlspecialchars($profile_success_message) ?>
@@ -461,6 +413,7 @@ $currentPage = 'patients';
 
                     <!-- سجل العلاج -->
                     <div class="edsm-tab-panel" data-panel="treatments" role="tabpanel">
+                        <h4 class="pp-print-title">سجل العلاج</h4>
                         <?php if (empty($treatments)): ?>
                             <div class="edsm-empty">
                                 <div class="edsm-empty-icon"><i class="fas fa-tooth"></i></div>
@@ -517,6 +470,7 @@ $currentPage = 'patients';
 
                     <!-- المخطط السني: تفاصيل كل سن معالج -->
                     <div class="edsm-tab-panel" data-panel="teeth" role="tabpanel" hidden>
+                        <h4 class="pp-print-title">تفاصيل الأسنان المعالجة</h4>
                         <?php if (empty($teeth)): ?>
                             <div class="edsm-empty">
                                 <div class="edsm-empty-icon"><i class="fas fa-teeth"></i></div>
@@ -554,6 +508,7 @@ $currentPage = 'patients';
 
                     <!-- الملاحظات -->
                     <div class="edsm-tab-panel" data-panel="notes" role="tabpanel" hidden>
+                        <h4 class="pp-print-title">الملاحظات</h4>
                         <div class="flex justify-end mb-3 no-print">
                             <button type="button" class="edsm-btn" data-note-open><i class="fas fa-plus"></i> إضافة ملاحظة</button>
                         </div>
@@ -608,6 +563,7 @@ $currentPage = 'patients';
 
                     <!-- المواعيد -->
                     <div class="edsm-tab-panel" data-panel="appointments" role="tabpanel" hidden>
+                        <h4 class="pp-print-title">المواعيد</h4>
                         <?php if (empty($appointments)): ?>
                             <div class="edsm-empty">
                                 <div class="edsm-empty-icon"><i class="far fa-calendar"></i></div>
@@ -638,6 +594,7 @@ $currentPage = 'patients';
 
                     <!-- الحسابات -->
                     <div class="edsm-tab-panel" data-panel="accounts" role="tabpanel" hidden>
+                        <h4 class="pp-print-title">الحسابات</h4>
                         <div class="edsm-money-grid">
                             <div class="edsm-money"><span>إجمالي التكاليف</span><strong class="edsm-num"><?= money($patient['total_cost']) ?></strong></div>
                             <div class="edsm-money is-paid"><span>المدفوع</span><strong class="edsm-num"><?= money($patient['total_paid']) ?></strong></div>
@@ -708,11 +665,39 @@ $currentPage = 'patients';
                 <div class="edsm-profile-pair">
                     <section class="edsm-card pf-chart fade-in">
                         <h3 class="edsm-card-title" style="margin-bottom: 10px;"><i class="fas fa-tooth"></i> المخطط السني</h3>
-                        <?= toothChartSvg($tooth_state, $teeth, $tooth_names) ?>
-                        <div class="flex flex-wrap justify-center gap-3 mt-2 text-xs text-gray-600">
-                            <span><span class="edsm-legend edsm-legend-tooth is-progress"></span> قيد العلاج</span>
-                            <span><span class="edsm-legend edsm-legend-tooth is-treated"></span> معالج</span>
-                            <span><span class="edsm-legend edsm-legend-tooth"></span> لا علاج مسجل</span>
+                        <?php
+                            // نفس مخطط صفحة إنشاء العلاج (assets/js/dental-chart.js) للعرض فقط
+                            $chart_teeth = array_values(array_filter(array_map('intval', array_keys($teeth))));
+                            $primary_count = count(array_filter($chart_teeth, fn($n) => $n >= 51));
+                            $age = (int)$patient['age'];
+                            $dentition = $chart_teeth
+                                ? (!$primary_count ? 'perm' : ($primary_count === count($chart_teeth) ? 'prim' : 'mixed'))
+                                : ($age && $age < 6 ? 'prim' : ($age && $age < 13 ? 'mixed' : 'perm'));
+                            // تلميح كل سن: علاجاته وحالتها
+                            $tooth_tips = [];
+                            foreach ($teeth as $n => $list) {
+                                $tooth_tips[$n] = implode("\n", array_map(fn($t) => $t['type_name'] . ' (' . ($t['state'] === 'completed' ? 'مكتمل' : 'قيد العلاج') . ') ' . date('d/m/Y', strtotime($t['treatment_date'])), $list));
+                            }
+                        ?>
+                        <div class="tx tx-mini">
+                            <div class="seg-dent no-print" role="group" aria-label="نوع الإطباق">
+                                <?php foreach (['perm' => 'دائمة', 'mixed' => 'مختلطة', 'prim' => 'لبنية'] as $key => $label): ?>
+                                    <button type="button" data-dent="<?= $key ?>" aria-pressed="<?= $key === $dentition ? 'true' : 'false' ?>"><?= $label ?></button>
+                                <?php endforeach; ?>
+                            </div>
+                            <div id="dentalChart" data-readonly data-dentition="<?= $dentition ?>"
+                                 data-teeth="<?= htmlspecialchars(json_encode($chart_teeth)) ?>"
+                                 data-progress="<?= htmlspecialchars(json_encode(array_map('intval', array_keys($tooth_state, 'progress')))) ?>"
+                                 data-tips="<?= htmlspecialchars(json_encode((object)$tooth_tips, JSON_UNESCAPED_UNICODE)) ?>">
+                                <div class="chart">
+                                    <svg id="dcSvg" viewBox="0 0 760 700" role="group" aria-label="مخطط الأسنان"></svg>
+                                </div>
+                            </div>
+                            <div class="legend">
+                                <span><i class="sw p"></i>قيد العلاج</span>
+                                <span><i class="sw s"></i>معالج</span>
+                                <span><i class="sw"></i>لا علاج مسجل</span>
+                            </div>
                         </div>
                     </section>
 
@@ -743,7 +728,7 @@ $currentPage = 'patients';
         </div>
 
         <!-- ================= قائمة المتابعات ================= -->
-        <section class="edsm-card mt-6 fade-in" id="followups">
+        <section class="edsm-card mt-6 fade-in<?= $followups ? '' : ' no-print' ?>" id="followups">
             <div class="edsm-card-head">
                 <h3 class="edsm-card-title">
                     <i class="fas fa-chart-bar"></i> قائمة المتابعات
@@ -792,8 +777,28 @@ $currentPage = 'patients';
                 </div>
             <?php endif; ?>
         </section>
+
+        <div class="pp-signature"><div>توقيع الطبيب</div><div>ختم العيادة</div></div>
     </div>
 
+    <script>
+        (function () {
+            const chart = document.getElementById('dentalChart');
+            const progress = JSON.parse(chart.dataset.progress), tips = JSON.parse(chart.dataset.tips);
+            chart.addEventListener('teeth-change', () => chart.querySelectorAll('.tooth').forEach(g => {
+                const n = g.dataset.n, treated = g.classList.contains('on'), title = g.querySelector('title');
+                g.classList.toggle('is-progress', progress.includes(+n));
+                g.setAttribute('role', treated ? 'button' : 'img');
+                g.setAttribute('tabindex', treated ? '0' : '-1');
+                g.removeAttribute('aria-checked');
+                if (treated && tips[n] && !title.dataset.tipped) {
+                    title.textContent += '\n' + tips[n];
+                    title.dataset.tipped = '1';
+                }
+            }));
+        })();
+    </script>
+    <script src="../assets/js/dental-chart.js?v=<?= filemtime(__DIR__ . '/../assets/js/dental-chart.js') ?>"></script>
     <script>
     (function () {
         const tabs = document.querySelectorAll('[data-tab]');
@@ -823,13 +828,20 @@ $currentPage = 'patients';
         function showTooth(el) {
             openAndRemember('teeth', true);
             document.querySelectorAll('tr.is-flash').forEach(r => r.classList.remove('is-flash'));
-            const row = document.querySelector('[data-tooth-row="' + el.dataset.tooth + '"]');
+            const row = document.querySelector('[data-tooth-row="' + el.dataset.n + '"]');
             if (row) row.classList.add('is-flash');
         }
-        document.querySelectorAll('.edsm-tooth[data-tooth]').forEach(el => {
-            el.addEventListener('click', () => showTooth(el));
-            el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTooth(el); } });
-        });
+        const chartSvg = document.getElementById('dcSvg');
+        const openTooth = e => {
+            const tooth = e.target.closest('.tooth.on');
+            if (tooth && (e.type === 'click' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); showTooth(tooth); }
+        };
+        chartSvg.addEventListener('click', openTooth);
+        chartSvg.addEventListener('keydown', openTooth);
+        document.querySelectorAll('[data-dent]').forEach(b => b.addEventListener('click', () => {
+            window.DentalChart.dentition(b.dataset.dent);
+            document.querySelectorAll('[data-dent]').forEach(x => x.setAttribute('aria-pressed', x === b));
+        }));
 
         // نموذج الملاحظة
         const noteForm = document.getElementById('noteForm');

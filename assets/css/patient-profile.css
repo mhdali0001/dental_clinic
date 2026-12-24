@@ -1,0 +1,236 @@
+/* ==========================================================================
+   ملف المريض (doctor/patient_profile.php): تنسيق الشاشة والطباعة.
+   كل القواعد تحت body.pp-body حتى لا تتأثر بقية الصفحات، وتتقدّم على edsm.css
+   ========================================================================== */
+
+/* ---------- زر الطباعة (داخل الهيرو) ---------- */
+body.pp-body .edsm-page-head-actions { flex: 0 0 auto; }
+.pp-print {
+    display: inline-flex; align-items: center; gap: 12px;
+    padding: 8px 8px 8px 22px; padding-inline: 8px 22px;
+    border: 0; border-radius: 16px; background: #fff; color: #0F2A4C; cursor: pointer;
+    text-align: start; line-height: 1.35;
+    box-shadow: 0 10px 24px rgba(3, 20, 40, 0.28);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.pp-print:hover { transform: translateY(-2px); box-shadow: 0 16px 30px rgba(3, 20, 40, 0.36); }
+.pp-print:active { transform: translateY(0); }
+.pp-print:focus-visible { outline: 3px solid var(--edsm-teal-light); outline-offset: 3px; }
+.pp-print-icon {
+    width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 18px; color: #fff;
+    background: linear-gradient(135deg, #0B5ED7, #14B8A6);
+}
+.pp-print strong { display: block; font-size: 15px; font-weight: 800; }
+.pp-print small { display: block; font-size: 11.5px; color: #64748B; }
+
+/* ---------- البطاقات وعناوينها ---------- */
+body.pp-body .edsm-card { border-radius: 20px; border-color: #E4ECF5; box-shadow: 0 1px 2px rgba(15, 39, 72, 0.04), 0 10px 28px rgba(15, 39, 72, 0.06); }
+body.pp-body .edsm-card-title { font-size: 16.5px; color: #0F2A4C; }
+body.pp-body .edsm-card-title > i {
+    width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; background: #EAF3FE; color: var(--edsm-blue);
+}
+
+/* ---------- بطاقة المريض ---------- */
+body.pp-body .pf-info { overflow: hidden; }
+body.pp-body .pf-info::before {
+    content: ''; position: absolute; inset: 0 0 auto; height: 88px;
+    background: radial-gradient(220px 100px at 12% 100%, rgba(20, 184, 166, 0.6), transparent 70%), linear-gradient(125deg, #0B5ED7, #123F6B);
+}
+body.pp-body .edsm-pinfo-avatar { position: relative; margin-top: 16px; box-shadow: 0 0 0 5px #fff, 0 10px 20px rgba(15, 39, 72, 0.18); }
+body.pp-body .edsm-pinfo-name { font-size: 22px; margin-top: 4px; overflow-wrap: anywhere; }
+body.pp-body .edsm-pinfo-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+body.pp-body .edsm-pinfo-list div { display: block; padding: 9px 12px; border-radius: 12px; background: #F5F8FC; border: 1px solid #EAF0F7; }
+body.pp-body .edsm-pinfo-list dt { font-size: 11.5px; color: #64748B; }
+body.pp-body .edsm-pinfo-list dd { font-size: 15px; font-weight: 800; color: #0F2A4C; }
+body.pp-body .edsm-pinfo-contact { gap: 8px; border-top: 0; padding-top: 0; }
+body.pp-body .edsm-pinfo-contact li { align-items: center; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+body.pp-body .edsm-pinfo-contact i {
+    width: 32px; height: 32px; margin: 0; border-radius: 10px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 13px; background: #EAF3FE; color: var(--edsm-blue);
+}
+body.pp-body .edsm-pinfo-contact li.is-alert i { background: #FDE8E8; color: #B91C1C; }
+
+/* ---------- الأزرار ---------- */
+body.pp-body .pf-actions { padding: 14px; }
+body.pp-body .edsm-btn-lg { border-radius: 12px; }
+
+/* ---------- التبويبات ---------- */
+body.pp-body .edsm-ptabs { gap: 4px; padding: 5px; border: 1px solid #E6EDF5; border-radius: 14px; background: #F3F6FB; }
+body.pp-body .edsm-ptabs a { flex: 1 0 auto; justify-content: center; padding: 9px 12px; border-radius: 10px; font-size: 14px; white-space: nowrap; }
+body.pp-body .edsm-ptabs a.active { background: #fff; color: var(--edsm-blue); box-shadow: 0 2px 8px rgba(15, 39, 72, 0.1); }
+body.pp-body .edsm-ptabs a.active::after { display: none; }
+
+/* ---------- محتوى السجل ---------- */
+body.pp-body .edsm-state { border-radius: 999px; }
+body.pp-body .edsm-state.is-progress { background: #FEF3C7; color: #B45309; }
+body.pp-body .edsm-state.is-treated { background: #DCFCE7; color: #15803D; }
+body.pp-body .edsm-allergy { border-radius: 12px; }
+
+/* ---------- التاريخ الطبي ---------- */
+body.pp-body .edsm-med-list { gap: 10px; }
+body.pp-body .edsm-med-list > div { padding: 10px 14px; border-radius: 12px; background: #F5F8FC; border-inline-start: 3px solid #BFD6F2; }
+body.pp-body .edsm-med-list > div.is-alert { background: #FEF4F4; border-color: #F87171; }
+body.pp-body .edsm-med-list dt { font-size: 13px; }
+body.pp-body .edsm-med-list .edsm-med-note { background: none; padding: 0; }
+
+/* ---------- صفحتا الممرضة: تفاصيل المريض وتفاصيل الرصيد ---------- */
+@media (max-width: 1023px) {
+    body.pp-body .edsm-profile-grid .pf-edit { order: -1; }
+    body.pp-body .edsm-profile-grid .pf-stats { order: 2; }
+}
+.pp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.pp-stats > div { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 16px; background: #fff; border: 1px solid #E4ECF5; box-shadow: 0 8px 22px rgba(15, 39, 72, 0.05); }
+.pp-stats i { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: #EAF3FE; color: #0B5ED7; }
+.pp-stats i.is-green { background: #DCFCE7; color: #15803D; }
+.pp-stats i.is-red { background: #FEE2E2; color: #B91C1C; }
+.pp-stats span { font-size: 12.5px; font-weight: 700; color: #64748B; }
+.pp-stats strong { font-size: 20px; font-weight: 800; color: #0F2A4C; }
+.pp-stats > div { min-width: 0; }
+@media (max-width: 767px) {
+    .pp-stats { gap: 8px; }
+    .pp-stats > div { padding: 12px 10px; }
+    .pp-stats strong { font-size: 14px; }
+}
+.pp-waiting { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; }
+.pp-waiting strong { display: block; font-size: 14px; }
+.pp-waiting span { font-size: 12.5px; }
+.pp-timeline li { position: relative; padding-inline-start: 24px; padding-bottom: 14px; }
+.pp-timeline li::before { content: ''; position: absolute; inset-inline-start: 0; top: 5px; width: 11px; height: 11px; border-radius: 50%; border: 3px solid #0B5ED7; background: #fff; }
+.pp-timeline li:not(:last-child)::after { content: ''; position: absolute; inset-inline-start: 5px; top: 18px; bottom: 0; width: 1px; background: #D5E2F1; }
+.pp-timeline li:last-child { padding-bottom: 0; }
+.pp-timeline strong { display: block; font-size: 14px; color: #1F2937; }
+.pp-timeline span { font-size: 12.5px; color: #64748B; }
+body.pp-body .edsm-label { display: block; }
+body.pp-body .pp-textarea { height: auto; padding: 10px 12px; }
+
+.pp-bar { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12px; color: #334155; }
+.pp-bar > div { flex: 1; height: 7px; border-radius: 999px; background: #E2E8F0; overflow: hidden; }
+.pp-bar i { display: block; height: 100%; border-radius: 999px; background: #10B981; }
+.pp-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 14px; border-radius: 12px; font-size: 13.5px; background: #EFF6FF; color: #1D4ED8; }
+.pp-alert.is-red { background: #FEF2F2; color: #991B1B; }
+.pp-alert.is-green { background: #F0FDF4; color: #166534; }
+.pp-alert > span { flex: 1 1 200px; }
+.pp-alert a { font-weight: 800; text-decoration: underline; }
+.pp-items { display: grid; gap: 12px; }
+.pp-item { padding: 14px 16px; border: 1px solid #E4ECF5; border-radius: 14px; }
+.pp-item header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-bottom: 8px; font-size: 13px; color: #64748B; }
+.pp-item header strong { font-size: 15.5px; color: #0F2A4C; }
+.pp-item dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pp-item dt { font-size: 11.5px; font-weight: 700; color: #64748B; }
+.pp-item dd { font-size: 15px; font-weight: 800; color: #0F2A4C; text-align: right; overflow-wrap: anywhere; }
+.pp-item .is-paid dd { color: #15803D; }
+.pp-item .is-due dd { color: #DC2626; }
+.pp-item p { margin-top: 8px; font-size: 13px; color: #475569; overflow-wrap: anywhere; }
+.pp-item p.is-note { padding: 8px 10px; border-radius: 8px; background: #FFFBEB; color: #92400E; }
+.pp-item footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* عناصر للورق فقط */
+.pp-letterhead, .pp-print-title, .pp-signature { display: none; }
+
+@media (max-width: 767px) {
+    body.pp-body .edsm-page-head-actions { flex: 1 0 100%; }
+    .pp-print { width: 100%; justify-content: center; }
+}
+
+/* ==========================================================================
+   الطباعة: تقرير طبي على ورق A4
+   ========================================================================== */
+@page {
+    size: A4; margin: 11mm 11mm 15mm;
+    @bottom-right { content: "EDSM — ملف طبي سرّي"; font-family: 'Almarai', sans-serif; font-size: 8pt; color: #64748B; }
+    @bottom-left { content: counter(page) " / " counter(pages); font-family: 'Montserrat', sans-serif; font-size: 8pt; color: #64748B; }
+}
+
+@media print {
+    html, body.pp-body { background: #fff !important; font-size: 11px; }
+    body.pp-body * { -webkit-print-color-adjust: exact; print-color-adjust: exact; animation: none !important; transition: none !important; }
+    body.pp-body .edsm-topbar-wrap, body.pp-body .edsm-nav, body.pp-body .edsm-page-head, body.pp-body .edsm-tabbar,
+    body.pp-body .no-print, body.pp-body .edsm-tabs, body.pp-body .pf-next { display: none !important; }
+    body.pp-body .pp-page { max-width: none; padding: 0; margin: 0; }
+
+    /* ترويسة التقرير */
+    .pp-letterhead { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 3px solid #0B5ED7; }
+    .pp-letterhead-brand { display: flex; align-items: center; gap: 10px; }
+    .pp-letterhead-brand img { width: 46px; height: 46px; object-fit: contain; }
+    .pp-letterhead-brand strong { display: block; font-size: 20px; font-weight: 800; color: #0F2A4C; line-height: 1.2; }
+    .pp-letterhead-brand span { font-size: 10px; color: #64748B; }
+    .pp-letterhead-meta { text-align: end; font-size: 10.5px; color: #475569; line-height: 1.7; }
+    .pp-letterhead-meta h2 { font-size: 16px; font-weight: 800; color: #0B5ED7; margin: 0; }
+
+    /* البيانات بعرض الورقة، ثم التاريخ الطبي بجانب المخطط، ثم السجل */
+    body.pp-body .edsm-profile-grid { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 9px; align-items: stretch; }
+    body.pp-body .edsm-profile-side, body.pp-body .edsm-profile-main, body.pp-body .edsm-profile-pair { display: contents; }
+    body.pp-body .pf-info { grid-area: 1 / 1 / 2 / -1; }
+    body.pp-body .pf-medical { grid-area: 2 / 1; }
+    body.pp-body .pf-chart { grid-area: 2 / 2; }
+    body.pp-body .pf-record { grid-area: 3 / 1 / 4 / -1; }
+    body.pp-body .edsm-card { padding: 10px 12px; border: 1px solid #D5DEE9; border-radius: 8px; box-shadow: none !important; }
+    body.pp-body .edsm-card-head { margin-bottom: 6px !important; }
+    body.pp-body .edsm-card-title { font-size: 13px; margin-bottom: 6px !important; break-after: avoid; }
+    body.pp-body .edsm-card-title > i { width: 22px; height: 22px; border-radius: 6px; font-size: 10px; }
+
+    /* بيانات المريض في شريط مضغوط */
+    body.pp-body .pf-info { text-align: start; break-inside: avoid; }
+    body.pp-body .pf-info::before, body.pp-body .edsm-pinfo-avatar { display: none; }
+    body.pp-body .edsm-pinfo-name { font-size: 16px; margin: 0; }
+    body.pp-body .edsm-pinfo-list { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 6px; margin-top: 6px; }
+    body.pp-body .edsm-pinfo-list div { padding: 4px 8px; border-radius: 6px; }
+    body.pp-body .edsm-pinfo-list dt { min-width: 0; font-size: 9.5px; }
+    body.pp-body .edsm-pinfo-list dd { font-size: 11.5px; }
+    body.pp-body .edsm-pinfo-contact { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; }
+    body.pp-body .edsm-pinfo-contact li { font-size: 11px; gap: 5px; }
+    body.pp-body .edsm-pinfo-contact i { width: 18px; height: 18px; border-radius: 5px; font-size: 9px; }
+
+    body.pp-body .edsm-med-list { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    body.pp-body .edsm-med-list > div { padding: 5px 10px; border-radius: 6px; break-inside: avoid; }
+    body.pp-body .edsm-med-list dt { font-size: 11px; }
+    body.pp-body .edsm-med-list dd { font-size: 11px; line-height: 1.6; }
+
+    /* كل أقسام السجل تظهر متتابعة، ولكل قسم عنوانه بدل التبويب */
+    body.pp-body .pf-record:has(.edsm-tabs) > .edsm-card-head, body.pp-body .pf-record .edsm-allergy { display: none; }
+    body.pp-body .edsm-tab-panel[hidden] { display: block !important; }
+    body.pp-body .edsm-tab-panel + .edsm-tab-panel { margin-top: 12px; }
+    .pp-print-title { display: block; font-size: 12.5px; font-weight: 800; color: #0F2A4C; margin: 0 0 5px; padding-inline-start: 7px; border-inline-start: 3px solid #0B5ED7; break-after: avoid; }
+
+    body.pp-body .edsm-table-wrap { border-radius: 6px; overflow: visible; }
+    body.pp-body .edsm-table th, body.pp-body .edsm-table td { padding: 4px 7px; font-size: 10.5px; white-space: normal; }
+    body.pp-body .edsm-table tr { break-inside: avoid; }
+    body.pp-body .edsm-state, body.pp-body .edsm-tag, body.pp-body .edsm-status { font-size: 9.5px; padding: 1px 7px; }
+    body.pp-body .edsm-tooth-num { width: 20px; height: 20px; font-size: 10px; }
+    body.pp-body .edsm-empty { padding: 4px; }
+    body.pp-body .edsm-empty-icon { display: none; }
+    body.pp-body .edsm-note { padding: 5px 9px; border-radius: 6px; break-inside: avoid; }
+    body.pp-body .edsm-note p { font-size: 11px; }
+    body.pp-body .edsm-money { padding: 5px 10px; border-radius: 6px; }
+    body.pp-body .edsm-money strong { font-size: 13px; }
+    body.pp-body .edsm-subtitle { font-size: 11.5px; margin: 8px 0 5px; break-after: avoid; }
+
+    body.pp-body .pf-chart { break-inside: avoid; }
+    body.pp-body .tx.tx-mini .chart svg { max-width: 260px; }
+    body.pp-body .tx.tx-mini .chart svg .num { font-size: 25px; }
+    body.pp-body .tx.tx-mini .chart svg .jaw { font-size: 26px; }
+    body.pp-body .tx.tx-mini .legend { margin-top: 4px; gap: 10px; font-size: 9.5px; }
+    body.pp-body .tx.tx-mini .sw { width: 10px; height: 10px; }
+
+    /* السجل بلا إطار خارجي: كل قسم مستقل فلا ينقطع صندوق بين صفحتين */
+    body.pp-body .pf-record { border: 0; padding: 0; overflow: visible; }
+    body.pp-body .pf-record .edsm-tab-panel + .edsm-tab-panel { margin-top: 11px; }
+    body.pp-body .pp-print-title { padding: 4px 10px; border-radius: 5px; background: #EEF4FD; border-inline-start: 4px solid #0B5ED7; }
+    body.pp-body .edsm-table th { background: #F3F6FA; color: #334155; border-bottom: 1.5px solid #B9C7D9; }
+    body.pp-body .edsm-table-wrap { border: 1px solid #D5DEE9; }
+    body.pp-body .edsm-row-note, body.pp-body .edsm-note * { font-size: 10.5px; }
+    /* أقسام لا بيانات فيها لا تأخذ مكاناً على الورق */
+    body.pp-body .edsm-tab-panel:is([data-panel="teeth"], [data-panel="notes"], [data-panel="appointments"]):has(.edsm-empty) { display: none !important; }
+
+    body.pp-body #followups { margin-top: 10px; }
+
+    .pp-signature { display: flex; justify-content: space-between; gap: 40px; margin-top: 34px; break-inside: avoid; }
+    .pp-signature div { flex: 0 0 200px; padding-top: 6px; border-top: 1px solid #64748B; text-align: center; font-size: 11px; font-weight: 700; color: #334155; }
+    body.pp-body .pp-item { padding: 6px 9px; border-radius: 6px; break-inside: avoid; }
+    body.pp-body .pp-item dd { font-size: 11.5px; }
+    body.pp-body .pp-item p, body.pp-body .pp-alert { font-size: 10.5px; }
+    body.pp-body .pp-items { gap: 6px; }
+}

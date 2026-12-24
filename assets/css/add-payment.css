@@ -1,0 +1,136 @@
+/* شاشة إضافة دفعة (nurse/includes/add_payment.php) */
+.pay { --ok: #0f766e; --due: #b42318; --line: var(--edsm-border, #e2ecf8); --ink: var(--edsm-text, #1f2937); --muted: var(--edsm-muted, #64748b); --accent: var(--edsm-blue, #0b5ed7); color: var(--ink); }
+.pay [hidden] { display: none !important; }
+.pay-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.pay-main, .pay-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pay-side { position: sticky; top: 96px; }
+.pay-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.pay-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pay-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--edsm-shadow, 0 4px 16px rgba(11, 94, 215, .07)); padding: 18px; }
+.pay-card h2 { display: flex; align-items: center; gap: 8px; font-size: 1rem; font-weight: 800; margin-bottom: 12px; }
+.pay-card h2 i { color: var(--accent); }
+.pay-card h3 { font-size: .85rem; font-weight: 700; color: var(--muted); margin: 16px 0 8px; }
+.pay-error { background: #fef3f2; border: 1px solid #fecdca; color: var(--due); border-radius: 12px; padding: 11px 14px; margin-bottom: 14px; font-weight: 700; }
+.pay-link { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 14px; font-size: .84rem; font-weight: 700; color: var(--accent); background: none; border: 0; padding: 6px 0; cursor: pointer; }
+
+/* المريض */
+.pay-patient { display: flex; align-items: center; gap: 12px; padding: 12px 18px; }
+.pay-avatar { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 800; font-size: 1.1rem; }
+.pay-who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.pay-who small { color: var(--muted); }
+.pay-patient .pay-link { margin: 0; }
+
+/* العلاج */
+.pay-treatments { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow-y: auto; }
+.pay-treatment { display: flex; align-items: center; gap: 12px; border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 14px; cursor: pointer; }
+.pay-treatment:hover { border-color: #b7cdf0; }
+.pay-treatment:focus-within { box-shadow: 0 0 0 3px rgba(11, 94, 215, .18); }
+.pay-treatment input { width: 17px; height: 17px; flex: none; accent-color: var(--accent); }
+.pay-t-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pay-t-info small, .pay-t-money small { color: var(--muted); font-size: .76rem; overflow-wrap: anywhere; }
+.pay-t-money { text-align: left; display: flex; flex-direction: column; flex: none; }
+.pay-t-money strong { font-size: .95rem; color: var(--due); white-space: nowrap; }
+.pay-t-money strong.is-ok { color: var(--ok); }
+.pay-t-money strong.is-muted { color: var(--muted); }
+.pay-bar { display: block; height: 4px; max-width: 220px; border-radius: 4px; background: #e8eef7; overflow: hidden; }
+.pay-bar i { display: block; height: 100%; background: var(--ok); }
+.pay-treatment:has(input:checked) { border-color: var(--accent); background: #f2f7ff; }
+
+/* المبلغ */
+.pay-amount { display: flex; align-items: center; gap: 10px; border: 2px solid var(--line); border-radius: 14px; padding: 4px 16px; }
+.pay-amount:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(11, 94, 215, .12); }
+.pay-amount input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; text-align: right; font-size: 1.8rem; font-weight: 800; padding: 6px 0; font-family: var(--edsm-font-latin, sans-serif); }
+.pay-amount span { color: var(--muted); font-weight: 700; }
+.pay-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.pay-quick button { border: 1.5px solid var(--line); border-radius: 999px; background: #fff; padding: 6px 14px; font-size: .84rem; font-weight: 700; cursor: pointer; }
+.pay-quick button:hover { border-color: var(--accent); color: var(--accent); }
+.pay-quick button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pay-after { min-height: 1.5em; margin-top: 8px; font-size: .86rem; font-weight: 700; color: var(--muted); }
+.pay-after.is-ok { color: var(--ok); }
+.pay-after.is-warn { color: #a15c00; }
+
+/* طريقة الدفع */
+.pay-methods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pay-methods label { position: relative; cursor: pointer; }
+.pay-methods input { position: absolute; opacity: 0; }
+.pay-methods span { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 100%; min-height: 56px; border: 1.5px solid var(--line); border-radius: 12px; font-size: .82rem; font-weight: 700; text-align: center; padding: 6px; }
+.pay-methods span i { font-size: 1.1rem; color: var(--muted); }
+.pay-methods input:checked + span { border-color: var(--accent); background: #f2f7ff; color: var(--accent); }
+.pay-methods input:checked + span i { color: var(--accent); }
+.pay-methods input:focus-visible + span { box-shadow: 0 0 0 3px rgba(11, 94, 215, .25); }
+
+/* تفاصيل اختيارية */
+.pay-more { margin-top: 16px; border-top: 1px dashed var(--line); padding-top: 12px; }
+.pay-more summary { cursor: pointer; font-size: .86rem; font-weight: 700; color: var(--accent); }
+.pay-more summary small { color: var(--muted); font-weight: 400; }
+.pay-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.pay-fields label { display: flex; flex-direction: column; gap: 5px; font-size: .82rem; font-weight: 700; }
+.pay-fields .is-wide { grid-column: 1 / -1; }
+.pay-fields input, .pay-fields textarea, .pay input.pay-search { width: 100%; border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-weight: 400; background: #fff; }
+.pay input.pay-search { padding-inline: 40px; min-height: 50px; font-size: 1rem; }
+
+/* الحفظ */
+.pay-submit { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 0 0; }
+.pay-issue { flex: 1 0 100%; color: var(--due); font-weight: 700; font-size: .88rem; }
+.pay-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; padding: 0 22px; font-weight: 800; cursor: pointer; }
+.pay-btn.is-primary { flex: 1; background: var(--ok); border-color: var(--ok); color: #fff; font-size: 1.05rem; }
+.pay-btn.is-primary:hover { filter: brightness(1.08); }
+.pay-btn:disabled { opacity: .6; cursor: wait; }
+
+/* الجانب */
+.pay-summary > div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; font-size: .88rem; }
+.pay-summary dt { color: var(--muted); }
+.pay-summary dd { font-weight: 800; }
+.pay-summary .is-ok dd { color: var(--ok); }
+.pay-summary .is-total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 11px; font-size: 1.05rem; }
+.pay-summary .is-due dd { color: var(--due); }
+.pay-recent li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; font-size: .86rem; }
+.pay-recent li + li { border-top: 1px solid var(--line); }
+.pay-recent small { display: block; color: var(--muted); font-size: .74rem; }
+.pay-none, .pay-empty p { color: var(--muted); font-size: .88rem; }
+.pay-empty { text-align: center; }
+.pay-empty p { margin-bottom: 12px; }
+
+/* اختيار المريض */
+.pay-pick { max-width: 640px; margin: 0 auto; overflow: visible; }
+.pay-debtors { display: flex; flex-direction: column; gap: 6px; }
+.pay-debtors a { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 14px; }
+.pay-debtors a:hover, .pay-debtors a:focus-visible { border-color: var(--accent); background: #f2f7ff; }
+.pay-debtors span { display: flex; flex-direction: column; align-items: flex-start; }
+.pay-debtors small { color: var(--muted); }
+.pay-debtors strong { color: var(--due); white-space: nowrap; }
+
+@media (max-width: 1100px) {
+    .pay-cols { grid-template-columns: minmax(0, 1fr); }
+    /* زر الحفظ يبقى في متناول اليد فوق شريط الهاتف السفلي */
+    .pay-submit { position: sticky; bottom: var(--m-bottom, 0px); z-index: 20; padding: 10px 0; background: linear-gradient(transparent, var(--edsm-bg, #eaf6ff) 30%); }
+    .pay-col { display: contents; }
+    .pay-cols { display: flex; flex-direction: column; align-items: stretch; }
+}
+@media (max-width: 900px) {
+    .pay-layout { grid-template-columns: minmax(0, 1fr); }
+    .pay-side { position: static; }
+}
+@media (max-width: 600px) {
+    .pay { padding-inline: 12px; }
+    .pay-card { padding: 14px 12px; }
+    /* اسم المريض ظاهر في بطاقته: الترويسة الكبيرة تأخذ مكان النموذج */
+    .pay-body .edsm-page-head { display: none; }
+    .pay { padding-top: 12px; }
+    .pay-main, .pay-side, .pay-layout { gap: 10px; }
+    .pay-card h2 { margin-bottom: 8px; }
+    .pay-card h3 { margin: 8px 0 6px; }
+    .pay-amount { padding: 2px 14px; }
+    .pay-amount input { font-size: 1.7rem !important; }
+    .pay-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+    .pay-quick button { min-height: 40px; padding-inline: 4px; }
+    .pay-after { min-height: 0; margin-top: 6px; }
+    .pay-after:empty { display: none; }
+    .pay-methods { gap: 6px; }
+    .pay-methods span { gap: 4px; padding: 4px 2px; font-size: .7rem; line-height: 1.4; }
+    .pay-more { margin-top: 10px; padding-top: 10px; }
+    .pay-more summary small { display: none; }
+    .pay-fields { grid-template-columns: minmax(0, 1fr); }
+    .pay-fields input, .pay-fields textarea { font-size: 16px; }
+    .pay-submit .pay-btn:not(.is-primary) { padding: 0 14px; }
+}

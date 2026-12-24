@@ -210,12 +210,59 @@ $currentPage = 'dashboard';
 </head>
 <body class="bg-gray-50">
     <?php include 'includes/doctor_header.php'; ?>
+    <link href="../assets/css/dashboard.css?v=<?= filemtime(__DIR__ . '/../assets/css/dashboard.css') ?>" rel="stylesheet">
 
     <?php
     $arabicMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+    // أول حرف من أول كلمتين، للصورة الرمزية للمريض
+    $initials = function ($name) {
+        $words = preg_split('/\s+/u', trim((string)$name), -1, PREG_SPLIT_NO_EMPTY);
+        return htmlspecialchars(implode("\u{200C}", array_map(fn($w) => mb_substr(preg_replace('/^ال(?=..)/u', '', $w), 0, 1), array_slice($words, 0, 2))));
+    };
+
+    $heroName = preg_replace('/^د\.\s*/u', '', $_SESSION['user_name'] ?? $_SESSION['full_name'] ?? '') ?: 'الطبيب';
+    $nextWaiting = current(array_filter($waitingList, fn($p) => $p['status'] === 'waiting'));
+    $nextAppointment = current(array_filter($todayAppointmentsList, fn($a) => !$a['treatment_id']));
+    $next = null;
+    if ($nextWaiting) {
+        $next = [
+            'title' => 'التالي في الانتظار',
+            'name' => $nextWaiting['patient_name'],
+            'meta' => ['emergency' => 'حالة طارئة', 'urgent' => 'حالة عاجلة'][$nextWaiting['priority']] ?? 'في العيادة الآن',
+            'url' => 'treatment_new.php?patient_id=' . (int)$nextWaiting['patient_id'] . '&from_waiting=1',
+            'patient_id' => (int)$nextWaiting['patient_id'],
+        ];
+    } elseif ($nextAppointment) {
+        $at = $nextAppointment['appointment_time'] ?: $nextAppointment['appointment_date'];
+        $next = [
+            'title' => 'الموعد التالي',
+            'name' => $nextAppointment['patient_name'],
+            'meta' => 'الساعة ' . date('H:i', strtotime($at)),
+            'url' => 'treatment_new.php?appointment_id=' . (int)$nextAppointment['id'] . '&patient_id=' . (int)$nextAppointment['patient_id'],
+            'patient_id' => (int)$nextAppointment['patient_id'],
+        ];
+    }
+
+    $statCards = [
+        ['tone' => 'blue', 'icon' => 'fas fa-calendar-check', 'label' => 'مواعيد اليوم', 'value' => $todayAppointments, 'note' => 'إجمالي مواعيد اليوم', 'url' => 'appointments.php'],
+        ['tone' => 'teal', 'icon' => 'fas fa-tooth', 'label' => 'علاجات هذا الأسبوع', 'value' => $treatmentsThisWeek, 'note' => 'منذ بداية الأسبوع', 'url' => 'treatments.php?filter=recent'],
+        ['tone' => 'amber', 'icon' => 'fas fa-user-clock', 'label' => 'يحتاجون متابعة', 'value' => $followupNeeded, 'note' => 'خلال 7 أيام', 'url' => 'patients.php?filter=followup'],
+        ['tone' => 'violet', 'icon' => 'fas fa-users', 'label' => 'مرضى عالجتهم', 'value' => $totalPatientsTreated, 'note' => 'إجمالي المرضى', 'url' => 'patients.php'],
+    ];
+
+    // ميزات السكرتاريا (nurse/) متاحة للطبيب أيضاً
+    $quickActions = [
+        ['url' => '../nurse/patients.php?action=add', 'icon' => 'fas fa-user-plus', 'label' => 'إضافة مريض جديد'],
+        ['url' => '../nurse/patient_balance.php', 'icon' => 'fas fa-wallet', 'label' => 'تسجيل دفعة'],
+        ['url' => 'appointments.php', 'icon' => 'fas fa-calendar-alt', 'label' => 'جدول المواعيد'],
+        ['url' => 'follow_ups.php', 'icon' => 'fas fa-user-clock', 'label' => 'إدارة المتابعات'],
+        ['url' => 'treatments.php?filter=recent', 'icon' => 'fas fa-history', 'label' => 'العلاجات الأخيرة'],
+        ['url' => 'reports.php', 'icon' => 'fas fa-file-medical-alt', 'label' => 'التقارير الطبية'],
+    ];
     ?>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <div class="dash max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <?php if (isset($error)): ?>
             <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg">
                 <i class="fas fa-exclamation-triangle ml-1"></i>
@@ -223,63 +270,72 @@ $currentPage = 'dashboard';
             </div>
         <?php endif; ?>
 
+        <!-- Hero -->
+        <section class="dash-hero fade-in">
+            <img src="../assets/img/edsm-icon-light.png" alt="" class="dash-hero-mark">
+            <div class="dash-hero-main">
+                <span class="dash-hero-greet" id="dashGreet">مرحباً</span>
+                <h1>د. <?= htmlspecialchars($heroName) ?></h1>
+                <ul class="dash-hero-summary">
+                    <li><i class="fas fa-calendar-check"></i> مواعيد اليوم: <b class="edsm-num"><?= (int)$todayAppointments ?></b></li>
+                    <li><i class="fas fa-hourglass-half"></i> في الانتظار: <b class="edsm-num"><?= count(array_filter($waitingList, fn($p) => $p['status'] === 'waiting')) ?></b></li>
+                    <li class="<?= !empty($followUpStats['overdue']) ? 'is-alert' : '' ?>"><i class="fas fa-bell"></i> متابعات متأخرة: <b class="edsm-num"><?= (int)($followUpStats['overdue'] ?? 0) ?></b></li>
+                </ul>
+                <div class="dash-hero-buttons">
+                    <a href="treatment_new.php" class="dash-hero-btn is-primary"><i class="fas fa-plus"></i> إضافة علاج جديد</a>
+                    <a href="../nurse/appointments.php?action=add" class="dash-hero-btn"><i class="fas fa-calendar-plus"></i> حجز موعد</a>
+                </div>
+            </div>
+
+            <div class="dash-next">
+                <?php if ($next): ?>
+                    <span class="dash-next-title"><?= $next['title'] ?></span>
+                    <div class="dash-next-patient">
+                        <span class="dash-next-avatar"><?= $initials($next['name']) ?></span>
+                        <div class="min-w-0">
+                            <strong><?= htmlspecialchars($next['name']) ?></strong>
+                            <small><?= $next['meta'] ?></small>
+                        </div>
+                    </div>
+                    <div class="dash-next-buttons">
+                        <a href="<?= $next['url'] ?>" class="is-primary"><i class="fas fa-play"></i> بدء العلاج</a>
+                        <a href="patient_profile.php?id=<?= $next['patient_id'] ?>">ملف المريض</a>
+                    </div>
+                <?php else: ?>
+                    <span class="dash-next-title">المريض التالي</span>
+                    <p><i class="fas fa-check-circle"></i> لا يوجد مرضى بانتظارك حالياً</p>
+                <?php endif; ?>
+            </div>
+        </section>
+
         <!-- Statistics -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 fade-in">
-            <div class="edsm-card edsm-stat edsm-tone-blue">
-                <div>
-                    <div class="edsm-stat-label">مواعيد اليوم</div>
-                    <div class="edsm-stat-value"><?= (int)$todayAppointments ?></div>
-                    <div class="edsm-stat-note">إجمالي مواعيد اليوم</div>
-                </div>
-                <div class="edsm-stat-icon"><i class="fas fa-calendar-check"></i></div>
-            </div>
-            <div class="edsm-card edsm-stat edsm-tone-teal">
-                <div>
-                    <div class="edsm-stat-label">علاجات هذا الأسبوع</div>
-                    <div class="edsm-stat-value"><?= (int)$treatmentsThisWeek ?></div>
-                    <div class="edsm-stat-note">منذ بداية الأسبوع</div>
-                </div>
-                <div class="edsm-stat-icon"><i class="fas fa-tooth"></i></div>
-            </div>
-            <div class="edsm-card edsm-stat edsm-tone-amber">
-                <div>
-                    <div class="edsm-stat-label">يحتاجون متابعة</div>
-                    <div class="edsm-stat-value"><?= (int)$followupNeeded ?></div>
-                    <div class="edsm-stat-note">خلال 7 أيام</div>
-                </div>
-                <div class="edsm-stat-icon"><i class="fas fa-user-clock"></i></div>
-            </div>
-            <div class="edsm-card edsm-stat edsm-tone-violet">
-                <div>
-                    <div class="edsm-stat-label">مرضى عالجتهم</div>
-                    <div class="edsm-stat-value"><?= (int)$totalPatientsTreated ?></div>
-                    <div class="edsm-stat-note">إجمالي المرضى</div>
-                </div>
-                <div class="edsm-stat-icon"><i class="fas fa-users"></i></div>
-            </div>
+        <div class="dash-stats fade-in">
+            <?php foreach ($statCards as $card): ?>
+                <a href="<?= $card['url'] ?>" class="dash-stat dash-<?= $card['tone'] ?>">
+                    <span class="dash-stat-icon"><i class="<?= $card['icon'] ?>"></i></span>
+                    <div class="min-w-0">
+                        <div class="edsm-stat-label"><?= $card['label'] ?></div>
+                        <div class="edsm-stat-value"><?= (int)$card['value'] ?></div>
+                        <div class="edsm-stat-note"><?= $card['note'] ?></div>
+                    </div>
+                </a>
+            <?php endforeach; ?>
         </div>
 
         <!-- Quick Actions -->
-        <div class="edsm-card fade-in">
-            <div class="edsm-card-head">
-                <h3 class="edsm-card-title"><i class="fas fa-bolt"></i> إجراءات سريعة</h3>
-            </div>
-            <div class="edsm-quick-grid">
-                <a href="treatment_new.php" class="edsm-quick edsm-grad-teal"><i class="fas fa-plus-square"></i><span>إضافة علاج جديد</span></a>
-                <!-- ميزات السكرتاريا المتاحة للطبيب -->
-                <a href="../nurse/patients.php?action=add" class="edsm-quick edsm-grad-pink"><i class="fas fa-user-plus"></i><span>إضافة مريض جديد</span></a>
-                <a href="../nurse/appointments.php?action=add" class="edsm-quick edsm-grad-blue"><i class="fas fa-calendar-plus"></i><span>حجز موعد</span></a>
-                <a href="../nurse/patient_balance.php" class="edsm-quick edsm-grad-green"><i class="fas fa-wallet"></i><span>تسجيل دفعة</span></a>
-                <a href="appointments.php" class="edsm-quick edsm-grad-sky"><i class="fas fa-calendar-check"></i><span>جدول المواعيد</span></a>
-                <a href="follow_ups.php" class="edsm-quick edsm-grad-amber"><i class="fas fa-user-clock"></i><span>إدارة المتابعات</span></a>
-                <a href="treatments.php?filter=recent" class="edsm-quick edsm-grad-violet"><i class="fas fa-history"></i><span>العلاجات الأخيرة</span></a>
-                <a href="reports.php" class="edsm-quick edsm-grad-indigo"><i class="fas fa-file-medical-alt"></i><span>التقارير الطبية</span></a>
-            </div>
-        </div>
+        <nav class="dash-actions fade-in" aria-label="إجراءات سريعة">
+            <?php foreach ($quickActions as $action): ?>
+                <a href="<?= $action['url'] ?>" class="dash-action">
+                    <span class="dash-action-icon"><i class="<?= $action['icon'] ?>"></i></span>
+                    <span><?= $action['label'] ?></span>
+                </a>
+            <?php endforeach; ?>
+        </nav>
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="dash-grid">
+            <div class="dash-col">
             <!-- Today's Appointments -->
-            <div class="edsm-card edsm-watermark fade-in">
+            <div class="edsm-card fade-in">
                 <div class="edsm-card-head">
                     <h3 class="edsm-card-title"><i class="fas fa-calendar-day"></i> مواعيد اليوم</h3>
                     <a href="appointments.php" class="edsm-link">عرض الكل <i class="fas fa-chevron-left text-xs"></i></a>
@@ -303,14 +359,11 @@ $currentPage = 'dashboard';
                             ?>
                             <div class="edsm-row">
                                 <div class="edsm-row-main">
-                                    <div class="edsm-avatar-soft"><i class="fas fa-user"></i></div>
+                                    <div class="dash-time edsm-num"><?= $time ?: '--:--' ?></div>
                                     <div class="min-w-0">
                                         <div class="edsm-row-title"><?= htmlspecialchars($appointment['patient_name']) ?></div>
                                         <div class="edsm-row-meta">
-                                            <span class="edsm-num"><?= $time ?></span>
-                                            <?php if (!empty($appointment['treatment_type'])): ?>
-                                                · <?= htmlspecialchars($appointment['treatment_type']) ?>
-                                            <?php endif; ?>
+                                            <?= htmlspecialchars($appointment['treatment_type'] ?: 'موعد') ?>
                                         </div>
                                         <?php if (trim((string)$appointment['notes']) !== ''): ?>
                                             <div class="edsm-row-note"><i class="far fa-sticky-note"></i><?= htmlspecialchars(trim($appointment['notes'])) ?></div>
@@ -353,7 +406,7 @@ $currentPage = 'dashboard';
                         <?php foreach ($waitingList as $patient): ?>
                             <div class="edsm-row <?= $patient['priority'] === 'emergency' ? 'is-danger' : ($patient['priority'] === 'urgent' ? 'is-warning' : '') ?>">
                                 <div class="edsm-row-main">
-                                    <div class="edsm-avatar-soft"><i class="fas fa-user"></i></div>
+                                    <div class="edsm-avatar-soft dash-initials"><?= $initials($patient['patient_name']) ?></div>
                                     <div class="min-w-0">
                                         <div class="edsm-row-title flex items-center gap-2">
                                             <?= htmlspecialchars($patient['patient_name']) ?>
@@ -406,16 +459,81 @@ $currentPage = 'dashboard';
                     </div>
                 <?php endif; ?>
             </div>
-        </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Recent Treatments -->
+            <div class="edsm-card fade-in">
+            <div class="edsm-card-head">
+                <h3 class="edsm-card-title"><i class="fas fa-history"></i> آخر العلاجات</h3>
+                <a href="treatments.php" class="edsm-link">عرض الكل <i class="fas fa-chevron-left text-xs"></i></a>
+            </div>
+            <?php if (empty($recentTreatments)): ?>
+                <div class="edsm-empty">
+                    <div class="edsm-empty-icon"><i class="fas fa-file-medical"></i></div>
+                    <p>لا توجد علاجات مسجلة حديثاً</p>
+                    <a href="treatment_new.php" class="edsm-btn edsm-btn-teal edsm-btn-lg"><i class="fas fa-plus"></i> إضافة أول علاج</a>
+                </div>
+            <?php else: ?>
+                <div>
+                    <?php foreach ($recentTreatments as $treatment): ?>
+                        <div class="dash-record">
+                            <div class="edsm-row-main">
+                                <div class="edsm-avatar-soft"><i class="fas fa-tooth"></i></div>
+                                <div class="min-w-0">
+                                    <div class="edsm-row-title"><?= htmlspecialchars($treatment['patient_name']) ?></div>
+                                    <div class="edsm-row-meta">
+                                        <?= htmlspecialchars($treatment['treatment_details'] ?: ($treatment['treatment_type'] ?? 'غير محدد')) ?>
+                                        <?php
+                                        $treatmentDate = $treatment['treatment_date'] ?? $treatment['created_at'] ?? '';
+                                        if ($treatmentDate) {
+                                            echo ' · <span class="edsm-num">' . date('d/m/Y', strtotime($treatmentDate)) . '</span>';
+                                        }
+                                        $cost = $treatment['cost'] ?? 0;
+                                        if ($cost > 0) {
+                                            echo ' · <span class="edsm-num">' . number_format($cost, 2) . '</span> ليرة سورية';
+                                        }
+                                        ?>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="edsm-row-actions">
+                                <a href="treatment_details.php?id=<?= $treatment['id'] ?>" class="edsm-btn"><i class="fas fa-eye"></i> عرض</a>
+                                <a href="patient_profile.php?id=<?= $treatment['patient_id'] ?>" class="edsm-btn edsm-btn-ghost" title="ملف المريض">
+                                    <i class="fas fa-user-circle"></i>
+                                </a>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+            </div>
+            </div>
+
+            <div class="dash-col">
+            <!-- Monthly Revenue -->
+            <div class="dash-revenue fade-in">
+                <div class="dash-revenue-head">
+                    <h3><i class="fas fa-chart-line"></i> قيمة العلاجات الشهرية</h3>
+                    <span><?= $arabicMonths[(int)date('n')] . ' ' . date('Y') ?></span>
+                </div>
+                <div class="dash-revenue-value">
+                    <span class="edsm-num"><?= number_format((float)($monthlyRevenue ?? 0), 2) ?></span>
+                    <small>ليرة سورية</small>
+                </div>
+                <p>إجمالي تكلفة علاجاتك هذا الشهر</p>
+                <div class="dash-revenue-links">
+                    <a href="treatments.php?filter=unpaid"><i class="fas fa-exclamation-circle"></i><span>العلاجات غير المدفوعة</span><i class="fas fa-chevron-left"></i></a>
+                    <a href="patients.php?filter=followup"><i class="fas fa-user-clock"></i><span>مواعيد المتابعة</span><i class="fas fa-chevron-left"></i></a>
+                    <a href="reports.php"><i class="fas fa-chart-bar"></i><span>التقارير التفصيلية</span><i class="fas fa-chevron-left"></i></a>
+                </div>
+            </div>
+
             <!-- Follow-up Statistics -->
             <div class="edsm-card fade-in">
                 <div class="edsm-card-head">
-                    <h3 class="edsm-card-title"><i class="fas fa-chart-bar"></i> إحصائيات المتابعة</h3>
+                    <h3 class="edsm-card-title"><i class="fas fa-chart-bar"></i> ملخص المتابعات</h3>
                     <a href="follow_ups.php" class="edsm-link">إدارة المتابعات <i class="fas fa-chevron-left text-xs"></i></a>
                 </div>
-                <div class="edsm-mini-grid mb-4">
+                <div class="edsm-mini-grid">
                     <a href="follow_ups.php?filter=overdue" class="edsm-mini edsm-mini-danger">
                         <div><strong><?= (int)$followUpStats['overdue'] ?></strong><small>متأخرة</small></div>
                         <i class="fas fa-exclamation-triangle"></i>
@@ -433,14 +551,10 @@ $currentPage = 'dashboard';
                         <i class="fas fa-users"></i>
                     </div>
                 </div>
-                <div class="grid grid-cols-2 gap-3">
-                    <a href="follow_ups.php?filter=today" class="edsm-btn edsm-btn-teal edsm-btn-lg"><i class="fas fa-calendar-day"></i> متابعات اليوم</a>
-                    <a href="follow_ups.php?filter=overdue" class="edsm-btn edsm-btn-danger edsm-btn-lg"><i class="fas fa-exclamation-triangle"></i> المتأخرة</a>
-                </div>
             </div>
 
             <!-- Upcoming Follow-ups -->
-            <div class="edsm-card edsm-watermark fade-in">
+            <div class="edsm-card fade-in">
                 <div class="edsm-card-head">
                     <h3 class="edsm-card-title"><i class="far fa-clock"></i> المتابعات القادمة</h3>
                     <span class="edsm-chip"><span class="edsm-num"><?= count($upcomingFollowUps) ?></span> متابعة</span>
@@ -498,91 +612,13 @@ $currentPage = 'dashboard';
                     </div>
                 <?php endif; ?>
             </div>
-        </div>
-
-        <!-- Monthly Revenue + Recent Treatments -->
-        <div class="edsm-card fade-in">
-            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-5">
-                <div>
-                    <h3 class="edsm-card-title"><i class="fas fa-chart-line"></i> قيمة العلاجات الشهرية</h3>
-                    <p class="text-sm text-gray-500 mt-1"><?= $arabicMonths[(int)date('n')] . ' ' . date('Y') ?></p>
-                </div>
-                <div class="flex items-center gap-3">
-                    <img src="../assets/img/edsm-icon.png" alt="" class="w-12 h-auto">
-                    <div>
-                        <div class="text-2xl font-extrabold text-gray-800">
-                            <span class="edsm-num"><?= number_format((float)($monthlyRevenue ?? 0), 2) ?></span> ليرة سورية
-                        </div>
-                        <div class="text-sm text-gray-500">إجمالي تكلفة علاجاتك هذا الشهر</div>
-                    </div>
-                </div>
             </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                <a href="treatments.php?filter=unpaid" class="edsm-tile edsm-tile-danger">
-                    <i class="fas fa-exclamation-triangle"></i>
-                    <strong>العلاجات غير المدفوعة</strong>
-                    <small>تحتاج متابعة</small>
-                </a>
-                <a href="patients.php?filter=followup" class="edsm-tile edsm-tile-amber">
-                    <i class="fas fa-user-clock"></i>
-                    <strong>مواعيد المتابعة</strong>
-                    <small>مجدولة للمتابعة</small>
-                </a>
-                <a href="reports.php" class="edsm-tile edsm-tile-blue">
-                    <i class="fas fa-chart-bar"></i>
-                    <strong>التقارير التفصيلية</strong>
-                    <small>إحصائيات شاملة</small>
-                </a>
-            </div>
-
-            <div class="edsm-card-head" style="margin-bottom: 10px;">
-                <h3 class="edsm-card-title"><i class="fas fa-history"></i> آخر العلاجات</h3>
-                <a href="treatments.php" class="edsm-link">عرض الكل <i class="fas fa-chevron-left text-xs"></i></a>
-            </div>
-            <?php if (empty($recentTreatments)): ?>
-                <div class="edsm-empty">
-                    <div class="edsm-empty-icon"><i class="fas fa-file-medical"></i></div>
-                    <p>لا توجد علاجات مسجلة حديثاً</p>
-                    <a href="treatment_new.php" class="edsm-btn edsm-btn-teal edsm-btn-lg"><i class="fas fa-plus"></i> إضافة أول علاج</a>
-                </div>
-            <?php else: ?>
-                <div class="divide-y divide-gray-100">
-                    <?php foreach ($recentTreatments as $treatment): ?>
-                        <div class="flex items-center justify-between gap-3 py-3">
-                            <div class="edsm-row-main">
-                                <div class="edsm-avatar-soft"><i class="fas fa-tooth"></i></div>
-                                <div class="min-w-0">
-                                    <div class="edsm-row-title"><?= htmlspecialchars($treatment['patient_name']) ?></div>
-                                    <div class="edsm-row-meta">
-                                        <?= htmlspecialchars($treatment['treatment_details'] ?: ($treatment['treatment_type'] ?? 'غير محدد')) ?>
-                                        <?php
-                                        $treatmentDate = $treatment['treatment_date'] ?? $treatment['created_at'] ?? '';
-                                        if ($treatmentDate) {
-                                            echo ' · <span class="edsm-num">' . date('d/m/Y', strtotime($treatmentDate)) . '</span>';
-                                        }
-                                        $cost = $treatment['cost'] ?? 0;
-                                        if ($cost > 0) {
-                                            echo ' · <span class="edsm-num">' . number_format($cost, 2) . '</span> ليرة سورية';
-                                        }
-                                        ?>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="edsm-row-actions">
-                                <a href="treatment_details.php?id=<?= $treatment['id'] ?>" class="edsm-btn"><i class="fas fa-eye"></i> عرض</a>
-                                <a href="patient_profile.php?id=<?= $treatment['patient_id'] ?>" class="edsm-btn edsm-btn-ghost" title="ملف المريض">
-                                    <i class="fas fa-user-circle"></i>
-                                </a>
-                            </div>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-            <?php endif; ?>
         </div>
     </div>
     <!-- Auto-refresh script -->
     <script>
+        document.getElementById('dashGreet').textContent = new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير';
+
         // تحديث الصفحة كل 10 دقائق
         setTimeout(function() {
             location.reload();
@@ -651,4 +687,4 @@ $currentPage = 'dashboard';
         }
     </script>
 </body>
-</html>  
+</html>  

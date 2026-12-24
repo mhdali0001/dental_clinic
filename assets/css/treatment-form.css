@@ -505,3 +505,33 @@
     #treatmentForm .work, #treatmentForm .patient-row, #treatmentForm .grid2, #treatmentForm .dc-body { grid-template-columns: minmax(0, 1fr); }
     #treatmentForm > *, #treatmentForm .work > *, #treatmentForm .col > * { min-width: 0; }
 }
+
+/* ==========================================================================
+   المخطط المصغّر في ملف المريض (doctor/patient_profile.php) — عرض فقط
+   ========================================================================== */
+.tx.tx-mini { display: block; padding: 0; color: inherit; }
+.tx.tx-mini .chart { padding: 6px; }
+.tx.tx-mini .chart svg { max-width: 420px; margin: 0 auto; }
+.tx.tx-mini .chart svg .num { font-size: 19px; }
+.tx.tx-mini .chart svg .jaw { font-size: 22px; }
+.tx.tx-mini .chart svg .side { display: none; }
+.tx.tx-mini .tooth.on { cursor: pointer; }
+.tx.tx-mini .tooth.on:focus-visible .crown { stroke: var(--focus); stroke-width: 3; }
+.tx.tx-mini .tooth.on.is-progress .crown { fill: #E0474C; stroke: #C23A3F; }
+.tx.tx-mini .tooth.on.is-progress .num { fill: #C23A3F; }
+.tx.tx-mini .sw.p { background: #E0474C; border-color: #C23A3F; }
+.tx.tx-mini .legend { margin: 10px 0 0; gap: 14px; font-size: .76rem; }
+.tx.tx-mini .seg-dent { display: flex; justify-content: center; gap: 4px; margin-bottom: 8px; }
+.tx.tx-mini .seg-dent button { font: inherit; font-size: .76rem; font-weight: 700; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink-2); cursor: pointer; }
+.tx.tx-mini .seg-dent button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media print {
+    .tx.tx-mini .chart { border: 0; background: none; padding: 0; }
+    .tx.tx-mini .chart svg { max-width: 230px; }
+    .tx.tx-mini .tooth .crown, .tx.tx-mini .sw { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* ملخص الدفعات في تعديل العلاج على الهاتف: المبلغ وعملته في سطر واحد */
+@media (max-width: 480px) {
+    .tx .pay-figs { gap: 6px; }
+    .tx .pay-figs b { font-size: .82rem; white-space: nowrap; }
+}

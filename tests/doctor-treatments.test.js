@@ -157,8 +157,8 @@ test('قيم JSON الغريبة لا تعطل القائمة ولا التفا�
 test('التفاصيل: مخطط الأسنان بترقيم FDI', async () => {
   const t = env.treatment(env.patient(), { teeth_numbers: '["36","55"]' });
   const { text } = await d1.get(`/doctor/treatment_details.php?id=${t}`);
-  const on = [...text.matchAll(/tooth-treated">\s*(\d+)/g)].map(m => m[1]);
-  assert.deepEqual(on.sort(), ['36', '55']);
+  assert.match(text, /data-dentition="mixed"/);
+  assert.match(text, /data-teeth="\[36,55\]"/);
   {
   const x = '<script>x()</script>';
   const p = env.patient({ phone: '<b>1</b>', emergency_contact: '<i>2</i>' }), t = env.treatment(p);
