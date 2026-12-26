@@ -48,3 +48,9 @@ button[type="submit"][class*="bg-blue-"] { min-height: 44px; }
     .grid > .bg-white .mr-4 { margin-right: 0; }
     .grid > .report-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
+
+/* ---------- تصدير PDF (الطباعة): دون أشرطة التنقل والأزرار ---------- */
+@media print {
+    .edsm-topbar-wrap, .edsm-nav, .edsm-tabbar, .edsm-page-head, .edsm-sheet, .edsm-pending, .edsm-offline, .no-print { display: none !important; }
+    body { background: #fff !important; }
+}

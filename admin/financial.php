@@ -2,751 +2,364 @@
 session_start();
 require_once '../config/database.php';
 require_once '../includes/functions.php';
+require_once '../includes/treatment_helpers.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
 checkLogin('admin');
-
-// الحصول على اتصال قاعدة البيانات
-$db = getDB();
-$pdo = $db->getConnection();
-
-$success_message = '';
+$pdo = getDB()->getConnection();
 $error_message = '';
 
-// فلترة التقارير المالية
-$date_from = $_GET['date_from'] ?? date('Y-m-01'); // بداية الشهر الحالي
-$date_to = $_GET['date_to'] ?? date('Y-m-d'); // اليوم الحالي
-$doctor_id = $_GET['doctor_id'] ?? 'all';
-$payment_method = $_GET['payment_method'] ?? 'all';
-$view_type = $_GET['view_type'] ?? 'overview';
+// ---------- الفترة والفلاتر ----------
+$date_param = function ($name, $default) {
+    $value = is_string($_GET[$name] ?? null) ? $_GET[$name] : '';
+    $date = DateTime::createFromFormat('!Y-m-d', $value);
+    return $date && $date->format('Y-m-d') === $value ? $value : $default;
+};
+$today = date('Y-m-d');
+$date_from = $date_param('date_from', date('Y-m-01'));
+$date_to = $date_param('date_to', $today);
+if ($date_from > $date_to) [$date_from, $date_to] = [$date_to, $date_from];
+$doctor_id = ctype_digit((string)($_GET['doctor_id'] ?? '')) ? (int)$_GET['doctor_id'] : 'all';
+$payment_method = isset(PAYMENT_METHODS[$_GET['payment_method'] ?? '']) ? $_GET['payment_method'] : 'all';
+$view_type = in_array($_GET['view_type'] ?? '', ['daily', 'detailed'], true) ? $_GET['view_type'] : 'overview';
 
-// جلب قائمة الأطباء
-try {
-    $doctors = $pdo->query("
-        SELECT id, full_name, username
-        FROM users
-        WHERE role = 'doctor' AND is_active = 1
-        ORDER BY full_name
-    ")->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $e) {
-    $doctors = [];
-    $error_message = "خطأ في جلب قائمة الأطباء: " . $e->getMessage();
+$saturday = date('Y-m-d', strtotime('-' . ((date('w') + 1) % 7) . ' days')); // أسبوع العيادة يبدأ السبت
+$ranges = [
+    'اليوم' => [$today, $today],
+    'أمس' => [date('Y-m-d', strtotime('-1 day')), date('Y-m-d', strtotime('-1 day'))],
+    'هذا الأسبوع' => [$saturday, $today],
+    'هذا الشهر' => [date('Y-m-01'), $today],
+    'الشهر الماضي' => [date('Y-m-01', strtotime('first day of last month')), date('Y-m-t', strtotime('first day of last month'))],
+    'هذه السنة' => [date('Y-01-01'), $today],
+];
+$link = fn(array $changes) => 'financial.php?' . http_build_query(array_merge(
+    ['date_from' => $date_from, 'date_to' => $date_to, 'doctor_id' => $doctor_id, 'payment_method' => $payment_method, 'view_type' => $view_type], $changes));
+
+// دفعات فترة مع الفلاتر؛ الإيراد يتبع الطبيب المعالج ولو سجّلت السكرتيرة الدفعة
+function periodPayments(PDO $pdo, $from, $to, $doctor_id, $method) {
+    $where = ['p.payment_date >= ?', 'p.payment_date < DATE_ADD(?, INTERVAL 1 DAY)'];
+    $params = [$from, $to];
+    if ($doctor_id !== 'all') { $where[] = 't.doctor_id = ?'; $params[] = $doctor_id; }
+    if ($method !== 'all') { $where[] = 'p.payment_method = ?'; $params[] = $method; }
+    $stmt = $pdo->prepare("
+        SELECT p.id, p.patient_id, p.amount, p.payment_method, p.payment_date, p.receipt_number, p.notes,
+               pt.name AS patient_name, pt.phone AS patient_phone, u.full_name AS staff_name,
+               t.doctor_id, d.full_name AS doctor_name, t.cost AS treatment_cost,
+               COALESCE(tt.name_ar, t.treatment_type) AS type_name, t.treatment_type
+        FROM payments p
+        JOIN patients pt ON pt.id = p.patient_id
+        LEFT JOIN users u ON u.id = p.created_by
+        LEFT JOIN treatments t ON t.id = p.treatment_id
+        LEFT JOIN users d ON d.id = t.doctor_id
+        LEFT JOIN treatment_types tt ON tt.code = t.treatment_type
+        WHERE " . implode(' AND ', $where) . "
+        ORDER BY p.payment_date DESC, p.id DESC");
+    $stmt->execute($params);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-// بناء شروط الاستعلام
-$where_conditions = ["1=1"];
-$params = [];
-
-if ($date_from) {
-    $where_conditions[] = "DATE(p.payment_date) >= ?";
-    $params[] = $date_from;
-}
-
-if ($date_to) {
-    $where_conditions[] = "DATE(p.payment_date) <= ?";
-    $params[] = $date_to;
-}
-
-if ($doctor_id !== 'all') {
-    // الإيراد يتبع الطبيب المعالج ولو سجّلت السكرتيرة الدفعة
-    $where_conditions[] = "p.treatment_id IN (SELECT id FROM treatments WHERE doctor_id = ?)";
-    $params[] = $doctor_id;
-}
-
-if ($payment_method !== 'all') {
-    $where_conditions[] = "p.payment_method = ?";
-    $params[] = $payment_method;
-}
-
-$where_clause = implode(' AND ', $where_conditions);
-
-// جلب البيانات المالية
-$financial_data = [];
-
-try {
-    switch ($view_type) {
-        case 'overview':
-            // نظرة عامة مالية
-            $financial_data['overview'] = $pdo->prepare("
-                SELECT
-                    COUNT(p.id) as total_payments,
-                    COALESCE(SUM(p.amount), 0) as total_revenue,
-                    COALESCE(AVG(p.amount), 0) as avg_payment,
-                    COUNT(DISTINCT p.patient_id) as unique_patients,
-                    COUNT(DISTINCT p.created_by) as active_staff,
-                    COALESCE(SUM(CASE WHEN p.payment_method = 'cash' THEN p.amount ELSE 0 END), 0) as cash_revenue,
-                    COALESCE(SUM(CASE WHEN p.payment_method = 'card' THEN p.amount ELSE 0 END), 0) as card_revenue,
-                    COALESCE(SUM(CASE WHEN p.payment_method = 'bank_transfer' THEN p.amount ELSE 0 END), 0) as transfer_revenue,
-                    COALESCE(SUM(CASE WHEN p.payment_method = 'insurance' THEN p.amount ELSE 0 END), 0) as insurance_revenue
-                FROM payments p
-                WHERE {$where_clause}
-            ");
-            $financial_data['overview']->execute($params);
-            $financial_data['overview'] = $financial_data['overview']->fetch(PDO::FETCH_ASSOC);
-
-            // إحصائيات التكاليف والأرباح
-            $financial_data['profit_analysis'] = $pdo->prepare("
-                SELECT
-                    COALESCE(SUM(t.cost), 0) as total_treatments_cost,
-                    COUNT(DISTINCT t.id) as total_treatments,
-                    COUNT(DISTINCT CASE WHEN t.payment_status = 'paid' THEN t.id END) as paid_treatments,
-                    COUNT(DISTINCT CASE WHEN t.payment_status = 'partial' THEN t.id END) as partial_treatments,
-                    COUNT(DISTINCT CASE WHEN t.payment_status = 'unpaid' THEN t.id END) as unpaid_treatments
-                FROM treatments t
-                WHERE DATE(t.treatment_date) BETWEEN ? AND ?
-                " . ($doctor_id !== 'all' ? "AND t.doctor_id = ?" : "")
-            );
-
-            $profit_params = [$date_from, $date_to];
-            if ($doctor_id !== 'all') {
-                $profit_params[] = $doctor_id;
-            }
-            $financial_data['profit_analysis']->execute($profit_params);
-            $financial_data['profit_analysis'] = $financial_data['profit_analysis']->fetch(PDO::FETCH_ASSOC);
-
-            // المدفوع من تكلفة علاجات الفترة، والمتبقي عليها
-            $stmt = $pdo->prepare("
-                SELECT t.id, t.patient_id FROM treatments t
-                WHERE DATE(t.treatment_date) BETWEEN ? AND ?
-                " . ($doctor_id !== 'all' ? "AND t.doctor_id = ?" : "")
-            );
-            $stmt->execute($profit_params);
-            $period_paid = sumTreatmentsPaid($stmt->fetchAll(PDO::FETCH_ASSOC));
-            $financial_data['profit_analysis']['total_payments'] = $period_paid;
-            $financial_data['profit_analysis']['outstanding_amount'] = $financial_data['profit_analysis']['total_treatments_cost'] - $period_paid;
-
-            // إيرادات حسب الطبيب
-            $financial_data['by_doctor'] = $pdo->prepare("
-                SELECT
-                    u.full_name as doctor_name,
-                    u.id as doctor_id,
-                    COUNT(p.id) as payments_count,
-                    COALESCE(SUM(p.amount), 0) as total_revenue,
-                    COALESCE(AVG(p.amount), 0) as avg_payment,
-                    COUNT(DISTINCT p.patient_id) as unique_patients,
-                    COALESCE(SUM(CASE WHEN p.payment_method = 'cash' THEN p.amount ELSE 0 END), 0) as cash_revenue,
-                    COALESCE(SUM(CASE WHEN p.payment_method = 'card' THEN p.amount ELSE 0 END), 0) as card_revenue
-                FROM payments p
-                JOIN treatments t ON p.treatment_id = t.id
-                JOIN users u ON t.doctor_id = u.id
-                WHERE {$where_clause} AND u.role = 'doctor'
-                GROUP BY u.id, u.full_name
-                ORDER BY total_revenue DESC
-            ");
-            $financial_data['by_doctor']->execute($params);
-            $financial_data['by_doctor'] = $financial_data['by_doctor']->fetchAll(PDO::FETCH_ASSOC);
-
-            // إيرادات حسب طريقة الدفع
-            $financial_data['by_payment_method'] = $pdo->prepare("
-                SELECT
-                    p.payment_method,
-                    COUNT(p.id) as count,
-                    COALESCE(SUM(p.amount), 0) as total_amount,
-                    COALESCE(AVG(p.amount), 0) as avg_amount
-                FROM payments p
-                WHERE {$where_clause}
-                GROUP BY p.payment_method
-                ORDER BY total_amount DESC
-            ");
-            $financial_data['by_payment_method']->execute($params);
-            $financial_data['by_payment_method'] = $financial_data['by_payment_method']->fetchAll(PDO::FETCH_ASSOC);
-            break;
-
-        case 'daily':
-            // تقرير إيرادات يومية
-            $financial_data['daily_revenue'] = [];
-            $current_date = new DateTime($date_from);
-            $end_date = new DateTime($date_to);
-
-            while ($current_date <= $end_date) {
-                $date = $current_date->format('Y-m-d');
-
-                $daily_query = $pdo->prepare("
-                    SELECT
-                        DATE(p.payment_date) as payment_date,
-                        COUNT(p.id) as payments_count,
-                        COALESCE(SUM(p.amount), 0) as total_revenue,
-                        COUNT(DISTINCT p.patient_id) as unique_patients,
-                        COALESCE(SUM(CASE WHEN p.payment_method = 'cash' THEN p.amount ELSE 0 END), 0) as cash_revenue,
-                        COALESCE(SUM(CASE WHEN p.payment_method = 'card' THEN p.amount ELSE 0 END), 0) as card_revenue,
-                        COALESCE(SUM(CASE WHEN p.payment_method = 'bank_transfer' THEN p.amount ELSE 0 END), 0) as transfer_revenue,
-                        COALESCE(SUM(CASE WHEN p.payment_method = 'insurance' THEN p.amount ELSE 0 END), 0) as insurance_revenue
-                    FROM payments p
-                    WHERE DATE(p.payment_date) = ?
-                    " . ($doctor_id !== 'all' ? "AND p.treatment_id IN (SELECT id FROM treatments WHERE doctor_id = ?)" : "") . "
-                    " . ($payment_method !== 'all' ? "AND p.payment_method = ?" : "") . "
-                    GROUP BY DATE(p.payment_date)
-                ");
-
-                $daily_params = [$date];
-                if ($doctor_id !== 'all') $daily_params[] = $doctor_id;
-                if ($payment_method !== 'all') $daily_params[] = $payment_method;
-
-                $daily_query->execute($daily_params);
-                $daily_result = $daily_query->fetch(PDO::FETCH_ASSOC);
-
-                if (!$daily_result) {
-                    $daily_result = [
-                        'payment_date' => $date,
-                        'payments_count' => 0,
-                        'total_revenue' => 0,
-                        'unique_patients' => 0,
-                        'cash_revenue' => 0,
-                        'card_revenue' => 0,
-                        'transfer_revenue' => 0,
-                        'insurance_revenue' => 0
-                    ];
-                }
-
-                $financial_data['daily_revenue'][] = $daily_result;
-                $current_date->add(new DateInterval('P1D'));
-            }
-            break;
-
-        case 'detailed':
-            // تقرير مفصل للدفعات
-            $financial_data['detailed_payments'] = $pdo->prepare("
-                SELECT
-                    p.*,
-                    pt.name as patient_name,
-                    pt.phone as patient_phone,
-                    u.full_name as staff_name,
-                    COALESCE(tt.name_ar, t.treatment_type) as type_name,
-                    t.cost as treatment_cost,
-                    t.treatment_date
-                FROM payments p
-                JOIN patients pt ON p.patient_id = pt.id
-                LEFT JOIN users u ON p.created_by = u.id
-                LEFT JOIN treatments t ON p.treatment_id = t.id
-                LEFT JOIN treatment_types tt ON tt.code = t.treatment_type
-                WHERE {$where_clause}
-                ORDER BY p.payment_date DESC, p.id DESC
-            ");
-            $financial_data['detailed_payments']->execute($params);
-            $financial_data['detailed_payments'] = $financial_data['detailed_payments']->fetchAll(PDO::FETCH_ASSOC);
-            break;
+// تجميع الدفعات حسب مفتاح: [المفتاح => [count, total, patients, methods]]
+function groupPayments(array $payments, callable $key) {
+    $groups = [];
+    foreach ($payments as $p) {
+        $k = $key($p);
+        if ($k === null) continue;
+        $g = $groups[$k] ?? ['count' => 0, 'total' => 0, 'patients' => [], 'methods' => array_fill_keys(array_keys(PAYMENT_METHODS), 0)];
+        $g['count']++;
+        $g['total'] += $p['amount'];
+        $g['patients'][$p['patient_id']] = true;
+        $g['methods'][$p['payment_method']] += $p['amount'];
+        $groups[$k] = $g;
     }
-
-    // بيانات للرسوم البيانية - آخر 30 يوم
-    $chart_data = [];
-    for ($i = 29; $i >= 0; $i--) {
-        $date = date('Y-m-d', strtotime("-$i days"));
-        $chart_data['dates'][] = date('m/d', strtotime($date));
-
-        $revenue_query = $pdo->prepare("
-            SELECT COALESCE(SUM(amount), 0) as revenue, COUNT(id) as payments
-            FROM payments
-            WHERE DATE(payment_date) = ?
-            " . ($doctor_id !== 'all' ? "AND treatment_id IN (SELECT id FROM treatments WHERE doctor_id = ?)" : "")
-        );
-
-        $chart_params = [$date];
-        if ($doctor_id !== 'all') $chart_params[] = $doctor_id;
-
-        $revenue_query->execute($chart_params);
-        $result = $revenue_query->fetch(PDO::FETCH_ASSOC);
-
-        $chart_data['revenue'][] = $result['revenue'];
-        $chart_data['payments'][] = $result['payments'];
-    }
-
-} catch (PDOException $e) {
-    $error_message = "خطأ في جلب البيانات المالية: " . $e->getMessage();
-    $financial_data = [];
-    $chart_data = ['dates' => [], 'revenue' => [], 'payments' => []];
+    return $groups;
 }
+
+$doctors = $payments = $previous = $debtors = [];
+$treatments_value = $treatments_paid = $unpaid_count = $treatments_count = 0;
+$days = (new DateTime($date_from))->diff(new DateTime($date_to))->days + 1;
+try {
+    $doctors = $pdo->query("SELECT id, full_name FROM users WHERE role = 'doctor' AND is_active = 1 ORDER BY full_name")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $payments = periodPayments($pdo, $date_from, $date_to, $doctor_id, $payment_method);
+    // الفترة السابقة بالطول نفسه، للمقارنة
+    $previous = periodPayments($pdo, date('Y-m-d', strtotime("$date_from -$days days")), date('Y-m-d', strtotime("$date_from -1 day")), $doctor_id, $payment_method);
+
+    // علاجات الفترة: قيمتها والمدفوع منها
+    $doctor_sql = $doctor_id !== 'all' ? ' AND doctor_id = ?' : '';
+    $stmt = $pdo->prepare("SELECT id, patient_id, cost FROM treatments WHERE treatment_date BETWEEN ? AND ?$doctor_sql");
+    $stmt->execute(array_merge([$date_from, $date_to], $doctor_id !== 'all' ? [$doctor_id] : []));
+    $period_treatments = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $treatments_count = count($period_treatments);
+    $treatments_value = array_sum(array_column($period_treatments, 'cost'));
+    $treatments_paid = sumTreatmentsPaid($period_treatments);
+
+    // المستحقات القائمة على كل المرضى (لا ترتبط بالفترة)
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM treatments WHERE payment_status = 'unpaid' AND cost > 0$doctor_sql");
+    $stmt->execute($doctor_id !== 'all' ? [$doctor_id] : []);
+    $unpaid_count = (int)$stmt->fetchColumn();
+    if ($view_type === 'overview' && $doctor_id === 'all') {
+        $debtors = $pdo->query("
+            SELECT p.id, p.name, p.phone, c.total - COALESCE(x.total, 0) AS balance
+            FROM (SELECT patient_id, SUM(cost) AS total FROM treatments GROUP BY patient_id) c
+            JOIN patients p ON p.id = c.patient_id
+            LEFT JOIN (SELECT patient_id, SUM(amount) AS total FROM payments GROUP BY patient_id) x ON x.patient_id = c.patient_id
+            WHERE c.total - COALESCE(x.total, 0) > 0
+            ORDER BY balance DESC LIMIT 10")->fetchAll(PDO::FETCH_ASSOC);
+    }
+} catch (PDOException $e) {
+    error_log('financial: ' . $e->getMessage());
+    $error_message = 'خطأ في جلب البيانات المالية';
+}
+
+$total = array_sum(array_column($payments, 'amount'));
+$previous_total = array_sum(array_column($previous, 'amount'));
+$count = count($payments);
+$delta = $previous_total > 0 ? ($total - $previous_total) / $previous_total * 100 : null;
+$by_day = groupPayments($payments, fn($p) => substr($p['payment_date'], 0, 10));
+
+// أعمدة الرسم: يوم لكل عمود، أو شهر إن طالت الفترة
+$monthly = $days > 62;
+$bars = [];
+for ($d = new DateTime($date_from); $d->format('Y-m-d') <= $date_to; $d->modify('+1 day')) {
+    $key = $d->format($monthly ? 'Y-m' : 'Y-m-d');
+    $bars[$key] = ($bars[$key] ?? 0) + ($by_day[$d->format('Y-m-d')]['total'] ?? 0);
+    if (count($bars) > 120) break;
+}
+$max_bar = max(array_merge([1], array_values($bars)));
+
+$money = fn($v) => number_format((float)$v) . ' ل.س';
+$date_label = fn($v) => date('d/m/Y', strtotime($v));
+$day_names = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+$patient_label = fn($p) => $p['patient_name'] === WALKIN_NAME ? 'زيارة عابرة' . ($p['notes'] ? ' — ' . $p['notes'] : '') : $p['patient_name'];
+$period_label = $date_from === $date_to ? $date_label($date_from) : 'من ' . $date_label($date_from) . ' إلى ' . $date_label($date_to);
 ?>
-
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>التقارير المالية - إدارة العيادة</title>
+    <title>المالية <?= htmlspecialchars("$date_from إلى $date_to") ?></title>
     <script src="../assets/vendor/tailwind-play.js"></script>
     <link rel="stylesheet" href="../assets/vendor/fontawesome/css/all.min.css">
-    <script src="../assets/vendor/chart.js"></script>
-    <style>
-        .fade-in {
-            animation: fadeIn 0.5s ease-in;
-        }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(20px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .financial-card {
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
-        }
-        .financial-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 25px rgba(0,0,0,0.15);
-        }
-        .chart-container {
-            position: relative;
-            height: 300px;
-        }
-    </style>
+    <link rel="stylesheet" href="../assets/css/financial.css?v=<?= filemtime(__DIR__ . '/../assets/css/financial.css') ?>">
 </head>
 <body class="bg-gray-50">
     <?php
     $pageTitle = 'المالية';
     $pageIcon = 'fas fa-dollar-sign';
-    $pageSubtitle = 'الإيرادات والمدفوعات';
+    $pageSubtitle = 'المقبوضات والمستحقات';
     include 'includes/admin_header.php';
     ?>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <!-- Page Header -->
-        <div class="mb-8">
-            <h1 class="text-3xl font-bold text-gray-900">التقارير المالية</h1>
-            <p class="mt-2 text-gray-600">إدارة ومتابعة الإيرادات والمدفوعات</p>
+    <main class="fin max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <?php if ($error_message): ?>
+            <p class="fin-error" role="alert"><?= htmlspecialchars($error_message) ?></p>
+        <?php endif; ?>
+
+        <div class="fin-print-head">
+            <h1>EDSM — التقرير المالي</h1>
+            <p><?= $period_label ?> · الطبيب: <?= htmlspecialchars($doctors[$doctor_id] ?? 'جميع الأطباء') ?> · طريقة الدفع: <?= PAYMENT_METHODS[$payment_method] ?? 'الكل' ?></p>
+            <p>صدر في <?= date('d/m/Y H:i') ?></p>
         </div>
 
-        <!-- رسائل النجاح والخطأ -->
-        <?php if ($success_message): ?>
-            <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-6 fade-in">
-                <i class="fas fa-check-circle ml-2"></i>
-                <?= htmlspecialchars($success_message) ?>
+        <section class="fin-card no-print">
+            <div class="fin-ranges">
+                <?php foreach ($ranges as $label => [$from, $to]): ?>
+                    <a href="<?= htmlspecialchars($link(['date_from' => $from, 'date_to' => $to])) ?>" class="<?= $from === $date_from && $to === $date_to ? 'on' : '' ?>"><?= $label ?></a>
+                <?php endforeach; ?>
             </div>
-        <?php endif; ?>
-
-        <?php if ($error_message): ?>
-            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6 fade-in">
-                <i class="fas fa-exclamation-triangle ml-2"></i>
-                <?= htmlspecialchars($error_message) ?>
-            </div>
-        <?php endif; ?>
-
-        <!-- Filters -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-            <h3 class="text-lg font-semibold text-gray-800 mb-4">
-                <i class="fas fa-filter text-blue-600 ml-2"></i>
-                فلترة التقارير المالية
-            </h3>
-
-            <form method="GET" class="grid grid-cols-1 md:grid-cols-6 gap-4">
-                <div>
-                    <label class="block text-gray-700 font-medium mb-2">من تاريخ</label>
-                    <input type="date" name="date_from" value="<?= htmlspecialchars($date_from) ?>"
-                           class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                </div>
-
-                <div>
-                    <label class="block text-gray-700 font-medium mb-2">إلى تاريخ</label>
-                    <input type="date" name="date_to" value="<?= htmlspecialchars($date_to) ?>"
-                           class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                </div>
-
-                <div>
-                    <label class="block text-gray-700 font-medium mb-2">الطبيب</label>
-                    <select name="doctor_id" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                        <option value="all" <?= $doctor_id === 'all' ? 'selected' : '' ?>>جميع الأطباء</option>
-                        <?php foreach ($doctors as $doctor): ?>
-                            <option value="<?= $doctor['id'] ?>" <?= $doctor_id == $doctor['id'] ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($doctor['full_name']) ?>
-                            </option>
+            <form method="GET" class="fin-filters">
+                <input type="hidden" name="view_type" value="<?= $view_type ?>">
+                <label>من تاريخ <input type="date" name="date_from" value="<?= $date_from ?>"></label>
+                <label>إلى تاريخ <input type="date" name="date_to" value="<?= $date_to ?>"></label>
+                <label>الطبيب
+                    <select name="doctor_id">
+                        <option value="all">جميع الأطباء</option>
+                        <?php foreach ($doctors as $id => $name): ?>
+                            <option value="<?= $id ?>" <?= $doctor_id === (int)$id ? 'selected' : '' ?>><?= htmlspecialchars($name) ?></option>
                         <?php endforeach; ?>
                     </select>
-                </div>
-
-                <div>
-                    <label class="block text-gray-700 font-medium mb-2">طريقة الدفع</label>
-                    <select name="payment_method" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                        <option value="all" <?= $payment_method === 'all' ? 'selected' : '' ?>>جميع الطرق</option>
+                </label>
+                <label>طريقة الدفع
+                    <select name="payment_method">
+                        <option value="all">جميع الطرق</option>
                         <?php foreach (PAYMENT_METHODS as $value => $label): ?>
                             <option value="<?= $value ?>" <?= $payment_method === $value ? 'selected' : '' ?>><?= $label ?></option>
                         <?php endforeach; ?>
                     </select>
-                </div>
-
-                <div>
-                    <label class="block text-gray-700 font-medium mb-2">نوع العرض</label>
-                    <select name="view_type" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                        <option value="overview" <?= $view_type === 'overview' ? 'selected' : '' ?>>نظرة عامة</option>
-                        <option value="daily" <?= $view_type === 'daily' ? 'selected' : '' ?>>تقرير يومي</option>
-                        <option value="detailed" <?= $view_type === 'detailed' ? 'selected' : '' ?>>تقرير مفصل</option>
-                    </select>
-                </div>
-
-                <div class="flex items-end">
-                    <button type="submit" class="w-full bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg">
-                        <i class="fas fa-chart-bar ml-1"></i>
-                        عرض التقرير
-                    </button>
-                </div>
+                </label>
+                <button type="submit"><i class="fas fa-filter"></i> عرض</button>
             </form>
+        </section>
+
+        <section class="fin-kpis">
+            <article class="fin-kpi is-main">
+                <span>المقبوض في الفترة</span>
+                <strong><?= $money($total) ?></strong>
+                <small><?= $period_label ?></small>
+                <?php if ($delta !== null): ?>
+                    <small class="<?= $delta >= 0 ? 'up' : 'down' ?>"><i class="fas fa-arrow-<?= $delta >= 0 ? 'up' : 'down' ?>"></i> <?= number_format(abs($delta)) ?>% عن الفترة السابقة (<?= $money($previous_total) ?>)</small>
+                <?php endif; ?>
+            </article>
+            <article class="fin-kpi">
+                <span>عدد الدفعات</span>
+                <strong><?= number_format($count) ?></strong>
+                <small>متوسط الدفعة <?= $money($count ? $total / $count : 0) ?></small>
+            </article>
+            <article class="fin-kpi">
+                <span>قيمة علاجات الفترة</span>
+                <strong><?= $money($treatments_value) ?></strong>
+                <small><?= number_format($treatments_count) ?> علاج، المسدد منها <?= $money($treatments_paid) ?></small>
+            </article>
+            <article class="fin-kpi is-due">
+                <span>المتبقي على علاجات الفترة</span>
+                <strong><?= $money($treatments_value - $treatments_paid) ?></strong>
+                <small>علاجات غير مدفوعة (كل الأوقات): <?= number_format($unpaid_count) ?></small>
+            </article>
+        </section>
+
+        <div class="fin-toolbar no-print">
+            <nav class="fin-tabs" aria-label="نوع العرض">
+                <?php foreach (['overview' => 'الملخص', 'daily' => 'يومي', 'detailed' => 'الدفعات'] as $key => $label): ?>
+                    <a href="<?= htmlspecialchars($link(['view_type' => $key])) ?>" class="<?= $view_type === $key ? 'on' : '' ?>"><?= $label ?></a>
+                <?php endforeach; ?>
+            </nav>
+            <button type="button" class="fin-pdf" onclick="window.print()" title="اختر «حفظ بتنسيق PDF» من نافذة الطباعة"><i class="fas fa-file-pdf"></i> تصدير PDF</button>
         </div>
 
-        <!-- Revenue Chart -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-            <h3 class="text-lg font-semibold text-gray-800 mb-4">
-                <i class="fas fa-chart-line text-green-600 ml-2"></i>
-                منحنى الإيرادات - آخر 30 يوم
-            </h3>
-            <div class="chart-container">
-                <canvas id="revenueChart"></canvas>
+        <?php if (!$payments && $view_type !== 'overview'): ?>
+            <section class="fin-card fin-empty">لا توجد دفعات في هذه الفترة.</section>
+
+        <?php elseif ($view_type === 'overview'): ?>
+            <section class="fin-card">
+                <h2>المقبوضات <?= $monthly ? 'شهرياً' : 'يومياً' ?></h2>
+                <div class="fin-chart" role="img" aria-label="المقبوضات خلال الفترة">
+                    <?php $i = 0; $step = max(1, (int)ceil(count($bars) / 12)); ?>
+                    <?php foreach ($bars as $key => $value): ?>
+                        <div title="<?= ($monthly ? $key : $date_label($key)) . ': ' . $money($value) ?>">
+                            <i style="height: <?= round($value / $max_bar * 100, 2) ?>%"></i>
+                            <small><?= $i++ % $step ? '&nbsp;' : ($monthly ? substr($key, 5) . '/' . substr($key, 2, 2) : date('d/m', strtotime($key))) ?></small>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+
+            <div class="fin-pair">
+                <section class="fin-card">
+                    <h2>حسب طريقة الدفع</h2>
+                    <?php $by_method = groupPayments($payments, fn($p) => $p['payment_method']); ?>
+                    <?php foreach (PAYMENT_METHODS as $value => $label): $sum = $by_method[$value]['total'] ?? 0; ?>
+                        <div class="fin-meter">
+                            <div><span><?= $label ?></span><b><?= $money($sum) ?></b></div>
+                            <i><u style="width: <?= $total ? round($sum / $total * 100, 2) : 0 ?>%"></u></i>
+                        </div>
+                    <?php endforeach; ?>
+                </section>
+                <section class="fin-card">
+                    <h2>حسب نوع العلاج</h2>
+                    <?php $by_type = groupPayments($payments, fn($p) => $p['type_name'] ?? 'دفعات غير مرتبطة بعلاج'); uasort($by_type, fn($a, $b) => $b['total'] <=> $a['total']); ?>
+                    <?php foreach ($by_type as $label => $g): ?>
+                        <div class="fin-meter">
+                            <div><span><?= htmlspecialchars($label) ?></span><b><?= $money($g['total']) ?></b></div>
+                            <i><u style="width: <?= $total ? round($g['total'] / $total * 100, 2) : 0 ?>%"></u></i>
+                        </div>
+                    <?php endforeach; ?>
+                    <?php if (!$by_type): ?><p class="fin-empty">لا توجد دفعات في هذه الفترة.</p><?php endif; ?>
+                </section>
             </div>
-        </div>
 
-        <!-- Financial Content based on view type -->
-        <?php if ($view_type === 'overview' && !empty($financial_data)): ?>
-            <!-- Overview Report -->
-            <div class="space-y-6">
-                <!-- Financial Overview Cards -->
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
-                    <div class="financial-card bg-white rounded-lg shadow-lg p-6 border-r-4 border-green-500">
-                        <div class="flex items-center">
-                            <div class="bg-green-100 p-3 rounded-full">
-                                <i class="fas fa-dollar-sign text-green-600 text-2xl"></i>
-                            </div>
-                            <div class="mr-4 flex-1">
-                                <p class="text-sm font-medium text-gray-600">إجمالي الإيرادات</p>
-                                <p class="text-2xl font-bold text-green-600"><?= number_format($financial_data['overview']['total_revenue']) ?></p>
-                                <p class="text-xs text-gray-500">ليرة سورية</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="financial-card bg-white rounded-lg shadow-lg p-6 border-r-4 border-blue-500">
-                        <div class="flex items-center">
-                            <div class="bg-blue-100 p-3 rounded-full">
-                                <i class="fas fa-credit-card text-blue-600 text-2xl"></i>
-                            </div>
-                            <div class="mr-4 flex-1">
-                                <p class="text-sm font-medium text-gray-600">عدد الدفعات</p>
-                                <p class="text-2xl font-bold text-blue-600"><?= $financial_data['overview']['total_payments'] ?></p>
-                                <p class="text-xs text-gray-500">دفعة</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="financial-card bg-white rounded-lg shadow-lg p-6 border-r-4 border-purple-500">
-                        <div class="flex items-center">
-                            <div class="bg-purple-100 p-3 rounded-full">
-                                <i class="fas fa-calculator text-purple-600 text-2xl"></i>
-                            </div>
-                            <div class="mr-4 flex-1">
-                                <p class="text-sm font-medium text-gray-600">متوسط الدفعة</p>
-                                <p class="text-2xl font-bold text-purple-600"><?= number_format($financial_data['overview']['avg_payment']) ?></p>
-                                <p class="text-xs text-gray-500">ليرة سورية</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="financial-card bg-white rounded-lg shadow-lg p-6 border-r-4 border-yellow-500">
-                        <div class="flex items-center">
-                            <div class="bg-yellow-100 p-3 rounded-full">
-                                <i class="fas fa-users text-yellow-600 text-2xl"></i>
-                            </div>
-                            <div class="mr-4 flex-1">
-                                <p class="text-sm font-medium text-gray-600">مرضى مختلفون</p>
-                                <p class="text-2xl font-bold text-yellow-600"><?= $financial_data['overview']['unique_patients'] ?></p>
-                                <p class="text-xs text-gray-500">مريض</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Payment Methods Distribution -->
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div class="bg-white rounded-lg shadow-lg p-6">
-                        <h3 class="text-lg font-semibold text-gray-800 mb-4">
-                            <i class="fas fa-chart-pie text-blue-600 ml-2"></i>
-                            توزيع طرق الدفع
-                        </h3>
-                        <div class="space-y-4">
-                            <div class="flex justify-between items-center p-3 bg-green-50 rounded-lg">
-                                <div class="flex items-center">
-                                    <i class="fas fa-money-bill text-green-600 ml-3"></i>
-                                    <span class="font-medium">نقدي</span>
-                                </div>
-                                <span class="text-green-600 font-bold"><?= number_format($financial_data['overview']['cash_revenue']) ?> ل.س</span>
-                            </div>
-                            <div class="flex justify-between items-center p-3 bg-blue-50 rounded-lg">
-                                <div class="flex items-center">
-                                    <i class="fas fa-credit-card text-blue-600 ml-3"></i>
-                                    <span class="font-medium">بطاقة</span>
-                                </div>
-                                <span class="text-blue-600 font-bold"><?= number_format($financial_data['overview']['card_revenue']) ?> ل.س</span>
-                            </div>
-                            <div class="flex justify-between items-center p-3 bg-purple-50 rounded-lg">
-                                <div class="flex items-center">
-                                    <i class="fas fa-exchange-alt text-purple-600 ml-3"></i>
-                                    <span class="font-medium">تحويل</span>
-                                </div>
-                                <span class="text-purple-600 font-bold"><?= number_format($financial_data['overview']['transfer_revenue']) ?> ل.س</span>
-                            </div>
-                            <div class="flex justify-between items-center p-3 bg-yellow-50 rounded-lg">
-                                <div class="flex items-center">
-                                    <i class="fas fa-shield-alt text-yellow-600 ml-3"></i>
-                                    <span class="font-medium">تأمين</span>
-                                </div>
-                                <span class="text-yellow-600 font-bold"><?= number_format($financial_data['overview']['insurance_revenue']) ?> ل.س</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Profit Analysis -->
-                    <div class="bg-white rounded-lg shadow-lg p-6">
-                        <h3 class="text-lg font-semibold text-gray-800 mb-4">
-                            <i class="fas fa-chart-area text-green-600 ml-2"></i>
-                            تحليل الأرباح
-                        </h3>
-                        <div class="space-y-4">
-                            <div class="flex justify-between items-center">
-                                <span class="text-gray-600">إجمالي تكلفة العلاجات</span>
-                                <span class="font-bold text-gray-900"><?= number_format($financial_data['profit_analysis']['total_treatments_cost']) ?> ل.س</span>
-                            </div>
-                            <div class="flex justify-between items-center">
-                                <span class="text-gray-600">إجمالي المدفوعات</span>
-                                <span class="font-bold text-green-600"><?= number_format($financial_data['profit_analysis']['total_payments']) ?> ل.س</span>
-                            </div>
-                            <div class="flex justify-between items-center">
-                                <span class="text-gray-600">المبلغ المتبقي</span>
-                                <span class="font-bold text-red-600"><?= number_format($financial_data['profit_analysis']['outstanding_amount']) ?> ل.س</span>
-                            </div>
-                            <div class="border-t pt-3">
-                                <div class="grid grid-cols-3 gap-3 text-center">
-                                    <div>
-                                        <p class="text-sm text-gray-500">مدفوع</p>
-                                        <p class="font-bold text-green-600"><?= $financial_data['profit_analysis']['paid_treatments'] ?></p>
-                                    </div>
-                                    <div>
-                                        <p class="text-sm text-gray-500">جزئي</p>
-                                        <p class="font-bold text-yellow-600"><?= $financial_data['profit_analysis']['partial_treatments'] ?></p>
-                                    </div>
-                                    <div>
-                                        <p class="text-sm text-gray-500">غير مدفوع</p>
-                                        <p class="font-bold text-red-600"><?= $financial_data['profit_analysis']['unpaid_treatments'] ?></p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Revenue by Doctor -->
-                <div class="bg-white rounded-lg shadow-lg p-6">
-                    <h3 class="text-lg font-semibold text-gray-800 mb-4">
-                        <i class="fas fa-user-md text-blue-600 ml-2"></i>
-                        الإيرادات حسب الطبيب
-                    </h3>
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full table-auto">
-                            <thead class="bg-gray-50">
+            <section class="fin-card">
+                <h2>الإيرادات حسب الطبيب</h2>
+                <?php
+                $names = array_column($payments, 'doctor_name', 'doctor_id');
+                $by_doctor = groupPayments($payments, fn($p) => $p['doctor_id'] ?? 0);
+                uasort($by_doctor, fn($a, $b) => $b['total'] <=> $a['total']);
+                ?>
+                <div class="fin-table">
+                    <table>
+                        <thead><tr><th>الطبيب</th><th>عدد الدفعات</th><th>المقبوض</th><th>المرضى</th><th>متوسط الدفعة</th><th>من الإجمالي</th></tr></thead>
+                        <tbody>
+                            <?php foreach ($by_doctor as $id => $g): ?>
                                 <tr>
-                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">الطبيب</th>
-                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">عدد الدفعات</th>
-                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">إجمالي الإيرادات</th>
-                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">متوسط الدفعة</th>
-                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">المرضى</th>
-                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">نقدي</th>
-                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">بطاقة</th>
+                                    <td><?= htmlspecialchars($id ? $names[$id] : 'غير مرتبطة بطبيب') ?></td>
+                                    <td><?= $g['count'] ?></td>
+                                    <td><b><?= $money($g['total']) ?></b></td>
+                                    <td><?= count($g['patients']) ?></td>
+                                    <td><?= $money($g['total'] / $g['count']) ?></td>
+                                    <td><?= number_format($g['total'] / $total * 100) ?>%</td>
                                 </tr>
-                            </thead>
-                            <tbody class="bg-white divide-y divide-gray-200">
-                                <?php foreach ($financial_data['by_doctor'] as $doctor): ?>
-                                    <tr class="hover:bg-gray-50">
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <div class="flex items-center">
-                                                <div class="w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center">
-                                                    <i class="fas fa-user-md text-white text-sm"></i>
-                                                </div>
-                                                <div class="mr-3">
-                                                    <p class="text-sm font-medium text-gray-900"><?= htmlspecialchars($doctor['doctor_name']) ?></p>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900"><?= $doctor['payments_count'] ?></td>
-                                        <td class="px-4 py-4 whitespace-nowrap text-sm font-bold text-green-600"><?= number_format($doctor['total_revenue']) ?> ل.س</td>
-                                        <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900"><?= number_format($doctor['avg_payment']) ?> ل.س</td>
-                                        <td class="px-4 py-4 whitespace-nowrap text-sm text-blue-600"><?= $doctor['unique_patients'] ?></td>
-                                        <td class="px-4 py-4 whitespace-nowrap text-sm text-green-600"><?= number_format($doctor['cash_revenue']) ?> ل.س</td>
-                                        <td class="px-4 py-4 whitespace-nowrap text-sm text-blue-600"><?= number_format($doctor['card_revenue']) ?> ل.س</td>
-                                    </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <?php if ($debtors): ?>
+                <section class="fin-card">
+                    <h2>أعلى المبالغ المستحقة على المرضى <small>(كل الأوقات)</small></h2>
+                    <div class="fin-table">
+                        <table>
+                            <thead><tr><th>المريض</th><th>الهاتف</th><th>المستحق</th></tr></thead>
+                            <tbody>
+                                <?php foreach ($debtors as $d): ?>
+                                    <tr><td><?= htmlspecialchars($d['name']) ?></td><td><span class="edsm-phone"><?= htmlspecialchars($d['phone']) ?></span></td><td><b><?= $money($d['balance']) ?></b></td></tr>
                                 <?php endforeach; ?>
                             </tbody>
                         </table>
                     </div>
-                </div>
-            </div>
+                </section>
+            <?php endif; ?>
 
-        <?php elseif ($view_type === 'daily' && !empty($financial_data['daily_revenue'])): ?>
-            <!-- Daily Revenue Report -->
-            <div class="bg-white rounded-lg shadow-lg p-6">
-                <h3 class="text-lg font-semibold text-gray-800 mb-4">
-                    <i class="fas fa-calendar-day text-blue-600 ml-2"></i>
-                    تقرير الإيرادات اليومية
-                </h3>
-                <div class="overflow-x-auto">
-                    <table class="min-w-full table-auto">
-                        <thead class="bg-gray-50">
-                            <tr>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">التاريخ</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">عدد الدفعات</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">إجمالي الإيرادات</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">المرضى</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">نقدي</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">بطاقة</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">تحويل</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">تأمين</th>
-                            </tr>
-                        </thead>
-                        <tbody class="bg-white divide-y divide-gray-200">
-                            <?php foreach ($financial_data['daily_revenue'] as $day): ?>
-                                <tr class="hover:bg-gray-50">
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                                        <?= date('Y/m/d', strtotime($day['payment_date'])) ?>
-                                        <br>
-                                        <span class="text-xs text-gray-500"><?= date('l', strtotime($day['payment_date'])) ?></span>
-                                    </td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900"><?= $day['payments_count'] ?></td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm font-bold text-green-600"><?= number_format($day['total_revenue']) ?> ل.س</td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-blue-600"><?= $day['unique_patients'] ?></td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-green-600"><?= number_format($day['cash_revenue']) ?> ل.س</td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-blue-600"><?= number_format($day['card_revenue']) ?> ل.س</td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-purple-600"><?= number_format($day['transfer_revenue']) ?> ل.س</td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-yellow-600"><?= number_format($day['insurance_revenue']) ?> ل.س</td>
+        <?php elseif ($view_type === 'daily'): ?>
+            <section class="fin-card">
+                <h2>التقرير اليومي</h2>
+                <div class="fin-table">
+                    <table>
+                        <thead><tr><th>اليوم</th><th>الدفعات</th><th>المرضى</th>
+                            <?php foreach (PAYMENT_METHODS as $label): ?><th><?= $label ?></th><?php endforeach; ?>
+                            <th>المجموع</th></tr></thead>
+                        <tbody>
+                            <?php foreach ($by_day as $day => $g): ?>
+                                <tr>
+                                    <td><?= $day_names[date('w', strtotime($day))] ?> <?= $date_label($day) ?></td>
+                                    <td><?= $g['count'] ?></td>
+                                    <td><?= count($g['patients']) ?></td>
+                                    <?php foreach ($g['methods'] as $sum): ?><td><?= number_format($sum) ?></td><?php endforeach; ?>
+                                    <td><b><?= $money($g['total']) ?></b></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
+                        <tfoot><tr><td>مجموع الفترة</td><td><?= $count ?></td><td><?= count(array_unique(array_column($payments, 'patient_id'))) ?></td>
+                            <?php foreach (PAYMENT_METHODS as $value => $label): ?><td><?= number_format(array_sum(array_map(fn($g) => $g['methods'][$value], $by_day))) ?></td><?php endforeach; ?>
+                            <td><?= $money($total) ?></td></tr></tfoot>
                     </table>
                 </div>
-            </div>
-
-        <?php elseif ($view_type === 'detailed' && !empty($financial_data['detailed_payments'])): ?>
-            <!-- Detailed Payments Report -->
-            <div class="bg-white rounded-lg shadow-lg p-6">
-                <h3 class="text-lg font-semibold text-gray-800 mb-4">
-                    <i class="fas fa-list text-blue-600 ml-2"></i>
-                    تفاصيل الدفعات
-                </h3>
-                <div class="overflow-x-auto">
-                    <table class="min-w-full table-auto">
-                        <thead class="bg-gray-50">
-                            <tr>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">تاريخ الدفع</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">المريض</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">العلاج</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">المبلغ</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">طريقة الدفع</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">رقم الإيصال</th>
-                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">المسؤول</th>
-                            </tr>
-                        </thead>
-                        <tbody class="bg-white divide-y divide-gray-200">
-                            <?php foreach ($financial_data['detailed_payments'] as $payment): ?>
-                                <tr class="hover:bg-gray-50">
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900">
-                                        <?= date('Y/m/d', strtotime($payment['payment_date'])) ?>
-                                        <br>
-                                        <span class="text-xs text-gray-500"><?= date('H:i', strtotime($payment['payment_date'])) ?></span>
-                                    </td>
-                                    <td class="px-4 py-4 whitespace-nowrap">
-                                        <div>
-                                            <p class="text-sm font-medium text-gray-900"><?= htmlspecialchars($payment['patient_name']) ?></p>
-                                            <p class="text-xs text-gray-500"><span class="edsm-phone"><?= htmlspecialchars($payment['patient_phone']) ?></span></p>
-                                        </div>
-                                    </td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900">
-                                        <?= htmlspecialchars($payment['type_name'] ?? 'غير محدد') ?>
-                                        <?php if ($payment['treatment_cost']): ?>
-                                            <br><span class="text-xs text-gray-500">تكلفة: <?= number_format($payment['treatment_cost']) ?> ل.س</span>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm font-bold text-green-600"><?= number_format($payment['amount']) ?> ل.س</td>
-                                    <td class="px-4 py-4 whitespace-nowrap">
-                                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full
-                                            <?= $payment['payment_method'] === 'cash' ? 'bg-green-100 text-green-800' :
-                                               ($payment['payment_method'] === 'card' ? 'bg-blue-100 text-blue-800' :
-                                               ($payment['payment_method'] === 'insurance' ? 'bg-yellow-100 text-yellow-800' : 'bg-purple-100 text-purple-800')) ?>">
-                                            <?= PAYMENT_METHODS[$payment['payment_method']] ?? htmlspecialchars($payment['payment_method']) ?>
-                                        </span>
-                                    </td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900"><?= htmlspecialchars($payment['receipt_number'] ?? '-') ?></td>
-                                    <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-900"><?= htmlspecialchars($payment['staff_name'] ?? 'غير محدد') ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            </section>
 
         <?php else: ?>
-            <!-- No Data -->
-            <div class="bg-white rounded-lg shadow-lg p-12 text-center">
-                <i class="fas fa-chart-bar text-gray-400 text-6xl mb-4"></i>
-                <h3 class="text-xl font-semibold text-gray-600 mb-2">لا توجد بيانات مالية</h3>
-                <p class="text-gray-500">لا توجد بيانات متاحة للفترة والفلاتر المحددة</p>
-            </div>
+            <section class="fin-card">
+                <h2>تفاصيل الدفعات</h2>
+                <div class="fin-table">
+                    <table>
+                        <thead><tr><th>التاريخ</th><th>المريض</th><th>العلاج</th><th>الطبيب</th><th>الطريقة</th><th>الإيصال</th><th>سجّلها</th><th>المبلغ</th></tr></thead>
+                        <tbody>
+                            <?php foreach ($payments as $p): ?>
+                                <tr>
+                                    <td><?= date('d/m/Y H:i', strtotime($p['payment_date'])) ?></td>
+                                    <td><?= htmlspecialchars($patient_label($p)) ?></td>
+                                    <td><?= htmlspecialchars($p['type_name'] ?? 'غير محدد') ?></td>
+                                    <td><?= htmlspecialchars($p['doctor_name'] ?? '—') ?></td>
+                                    <td><?= PAYMENT_METHODS[$p['payment_method']] ?></td>
+                                    <td><?= htmlspecialchars($p['receipt_number'] ?: '—') ?></td>
+                                    <td><?= htmlspecialchars($p['staff_name'] ?? '—') ?></td>
+                                    <td><b><?= $money($p['amount']) ?></b></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                        <tfoot><tr><td colspan="7">المجموع (<?= $count ?> دفعة)</td><td><?= $money($total) ?></td></tr></tfoot>
+                    </table>
+                </div>
+            </section>
         <?php endif; ?>
-    </div>
-
-    <script>
-        // Revenue Chart
-        const revenueCtx = document.getElementById('revenueChart').getContext('2d');
-        const revenueChart = new Chart(revenueCtx, {
-            type: 'line',
-            data: {
-                labels: <?= json_encode($chart_data['dates']) ?>,
-                datasets: [
-                    {
-                        label: 'الإيرادات (ليرة سورية)',
-                        data: <?= json_encode($chart_data['revenue']) ?>,
-                        borderColor: 'rgb(16, 185, 129)',
-                        backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                        tension: 0.4,
-                        fill: true
-                    },
-                    {
-                        label: 'عدد الدفعات',
-                        data: <?= json_encode($chart_data['payments']) ?>,
-                        borderColor: 'rgb(59, 130, 246)',
-                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
-                        tension: 0.4,
-                        yAxisID: 'y1'
-                    }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                interaction: {
-                    mode: 'index',
-                    intersect: false,
-                },
-                plugins: {
-                    legend: {
-                        position: 'top',
-                    }
-                },
-                scales: {
-                    y: {
-                        type: 'linear',
-                        display: true,
-                        position: 'right',
-                        beginAtZero: true,
-                        title: {
-                            display: true,
-                            text: 'الإيرادات (ليرة سورية)'
-                        }
-                    },
-                    y1: {
-                        type: 'linear',
-                        display: true,
-                        position: 'left',
-                        beginAtZero: true,
-                        title: {
-                            display: true,
-                            text: 'عدد الدفعات'
-                        },
-                        grid: {
-                            drawOnChartArea: false,
-                        },
-                    },
-                }
-            }
-        });
-    </script>
+    </main>
 </body>
 </html>

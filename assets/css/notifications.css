@@ -1,0 +1,30 @@
+/* جرس الإشعارات وقائمته وبطاقة التنبيه */
+.edsm-badge[hidden] { display: none; }
+.edsm-menu-panel.ntf-panel { width: 360px; max-width: calc(100vw - 24px); max-height: min(70vh, 520px); overflow-y: auto; overscroll-behavior: contain; white-space: normal; text-align: right; }
+.ntf-panel .ntf-call { width: 100%; justify-content: center; margin-bottom: 6px; border: 0; border-radius: 10px; background: #0B5ED7; color: #fff; font-weight: 700; }
+.ntf-panel .ntf-call:hover { background: #094DB3; color: #fff; }
+.ntf-group { padding: 8px 8px 4px; font-size: 12px; font-weight: 800; color: #64748B; }
+.ntf-group.is-urgent { color: #B91C1C; }
+.ntf-row { display: flex; align-items: center; gap: 4px; border-radius: 10px; }
+.ntf-row.is-unread { background: #EEF5FF; }
+.ntf-row.is-urgent { background: #FEF2F2; }
+.edsm-menu-panel .ntf-link { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 8px; }
+.ntf-link i { flex: none; width: 18px; margin-top: 4px; text-align: center; color: #0B5ED7; }
+.ntf-row.is-urgent .ntf-link i { color: #B91C1C; }
+.ntf-link span { min-width: 0; }
+.ntf-link strong, .ntf-link small { display: block; overflow-wrap: anywhere; line-height: 1.6; }
+.ntf-link strong { font-size: 13.5px; color: #0F172A; }
+.ntf-row:not(.is-unread) .ntf-link strong { font-weight: 600; }
+.ntf-link small { font-size: 12px; color: #64748B; }
+.edsm-menu-panel a.ntf-wa { flex: none; width: 40px; height: 40px; min-height: 40px; justify-content: center; padding: 0; color: #16A34A; font-size: 20px; }
+.edsm-menu-panel button.ntf-done { flex: none; width: auto; margin-inline-end: 6px; padding: 4px 14px; border-radius: 8px; background: #B91C1C; color: #fff; font-weight: 700; }
+
+.ntf-toast { position: fixed; z-index: 1200; left: 16px; bottom: 20px; width: 320px; max-width: calc(100vw - 32px); display: flex; align-items: flex-start; gap: 8px; padding: 12px 14px; border-radius: 14px; background: #fff; border: 1px solid #DCE6F2; border-right: 5px solid #0B5ED7; box-shadow: 0 14px 34px rgba(15, 23, 42, .22); direction: rtl; }
+.ntf-toast.is-urgent { border-right-color: #B91C1C; }
+.ntf-toast a { flex: 1; min-width: 0; color: #0F172A; text-decoration: none; }
+.ntf-toast strong, .ntf-toast small { display: block; overflow-wrap: anywhere; }
+.ntf-toast small { color: #64748B; }
+.ntf-toast button { border: 0; background: none; font-size: 22px; line-height: 1; color: #64748B; cursor: pointer; }
+@media (max-width: 1023px) { .ntf-toast { bottom: 92px; } }
+@media (max-width: 640px) { .edsm-menu-panel.ntf-panel { position: fixed; top: 66px; left: 12px; right: 12px; width: auto; max-width: none; } }
+@media print { .ntf-toast { display: none; } }

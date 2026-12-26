@@ -154,7 +154,7 @@ $currentPage = 'treatments';
 $money = fn($v) => number_format((float)$v, round((float)$v, 2) == round((float)$v) ? 0 : 2);
 $date = fn($v) => date('d/m/Y', strtotime($v));
 
-$statuses = ['completed' => 'مكتمل', 'in_progress' => 'قيد التنفيذ', 'scheduled' => 'مجدول', 'cancelled' => 'ملغي'];
+$statuses = ['completed' => 'مكتمل', 'in_progress' => 'قيد التنفيذ', 'scheduled' => 'مجدول', 'cancelled' => 'موقوف'];
 $payment_texts = ['paid' => 'مدفوع بالكامل', 'partial' => 'مدفوع جزئياً', 'unpaid' => 'غير مدفوع'];
 $methods = ['cash' => 'نقداً', 'card' => 'بطاقة ائتمانية', 'bank_transfer' => 'تحويل بنكي', 'insurance' => 'تأمين'];
 
@@ -163,7 +163,7 @@ if ($treatment) {
     $due = max(0, round($remaining_balance, 2));
     $paid_percentage = $cost > 0 ? (int)min(100, round($treatment['total_paid'] / $cost * 100)) : 0;
     $add_payment_url = "../nurse/patient_balance.php?action=add_payment&patient_id={$treatment['patient_id']}&treatment_id={$treatment['id']}";
-    $can_continue = $treatment['status'] !== 'completed' && $treatment_stages && $stages_progress['percentage'] < 100;
+    $can_continue = !in_array($treatment['status'], ['completed', 'cancelled'], true) && $treatment_stages && $stages_progress['percentage'] < 100;
     $agreed_note = (string)($treatment['agreed_cost_note'] ?? '');
 
     // السجل السريري: [العنوان، الأيقونة، النص]
@@ -215,8 +215,8 @@ if ($treatment) {
             <div class="trx-flash is-error"><i class="fas fa-exclamation-triangle"></i> <?= htmlspecialchars($error_message) ?></div>
         <?php endif; ?>
 
-        <?php if (isset($_GET['updated'])): ?>
-            <div class="trx-flash no-print"><i class="fas fa-check-circle"></i> تم حفظ التعديلات بنجاح</div>
+        <?php if (isset($_GET['updated']) || isset($_GET['deleted'])): ?>
+            <div class="trx-flash no-print"><i class="fas fa-check-circle"></i> <?= isset($_GET['deleted']) ? 'تم حذف الدفعة' : 'تم حفظ التعديلات بنجاح' ?></div>
         <?php endif; ?>
 
         <?php if (!$treatment): ?>
@@ -353,7 +353,8 @@ if ($treatment) {
                         <h2 class="trx-title"><i class="fas fa-tooth"></i> الأسنان المعالجة
                             <span class="trx-count" id="dcCount"><?= count($teeth_numbers) ?></span></h2>
                         <div id="dentalChart" data-readonly data-dentition="<?= $dentition ?>"
-                             data-teeth="<?= htmlspecialchars(json_encode(array_map('intval', $teeth_numbers))) ?>">
+                             data-teeth="<?= htmlspecialchars(json_encode(array_map('intval', $teeth_numbers))) ?>"
+                             data-colors="<?= htmlspecialchars(json_encode((object)array_fill_keys(array_map('intval', $teeth_numbers), treatmentColor($treatment['treatment_type'])))) ?>">
                             <div class="dc-body">
                                 <div class="chart">
                                     <svg id="dcSvg" viewBox="0 0 760 700" role="group" aria-label="مخطط الأسنان"></svg>
@@ -567,6 +568,8 @@ if ($treatment) {
                         </ul>
                     </section>
                 <?php endif; ?>
+
+                <?= stopTreatmentButton($treatment, 'trx-btn is-danger', '<i class="fas fa-ban"></i> إيقاف العلاج (المريض لم يعد)', 'details') ?>
 
                 <!-- الحذف (للطبيب المعالج) -->
                 <?= deleteTreatmentButton($treatment, $treatment_type_name, 'trx-btn is-danger', '<i class="fas fa-trash-alt"></i> حذف العلاج') ?>

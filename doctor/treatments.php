@@ -72,6 +72,34 @@ try {
     ];
 }
 
+// إيقاف علاج (المريض لم يعد) أو استئنافه
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['stop_treatment', 'resume_treatment'], true)) {
+    $treatment_id = (int)($_POST['treatment_id'] ?? 0);
+    $stop = $_POST['action'] === 'stop_treatment';
+    $patient_id = 0;
+    try {
+        $patient_id = setTreatmentStopped($treatment_id, $stop, !empty($_POST['write_off']));
+        $message = $stop ? 'أُوقف العلاج ولم يعد ضمن العلاجات غير المكتملة' : 'استُؤنف العلاج';
+        $_SESSION['patient_profile_success'] = $_SESSION['treatments_success'] = $message;
+    } catch (InvalidArgumentException | PDOException $e) {
+        $_SESSION['patient_profile_error'] = $_SESSION['treatments_error'] = $e->getMessage();
+    }
+    $back = $_POST['back'] ?? '';
+    if ($back === 'patient' && $patient_id) {
+        unset($_SESSION['treatments_success'], $_SESSION['treatments_error']);
+        header('Location: patient_profile.php?id=' . $patient_id . '#treatments');
+    } else {
+        unset($_SESSION['patient_profile_success'], $_SESSION['patient_profile_error']);
+        header('Location: ' . ($back === 'details' ? 'treatment_details.php?id=' . $treatment_id : 'treatments.php'));
+    }
+    exit;
+}
+if (isset($_SESSION['treatments_success']) || isset($_SESSION['treatments_error'])) {
+    $success_message = $_SESSION['treatments_success'] ?? '';
+    $error_message = $_SESSION['treatments_error'] ?? '';
+    unset($_SESSION['treatments_success'], $_SESSION['treatments_error']);
+}
+
 // خانة التكلفة تعرض فواصل الآلاف وترسلها مع القيمة
 if (is_string($_POST['cost'] ?? null)) {
     $_POST['cost'] = parseMoney($_POST['cost']);
@@ -289,8 +317,10 @@ if ($filter === 'recent') {
                           AND (t.treatment_stages IS NULL OR t.treatment_stages = '' OR t.treatment_stages = '[]' OR
                                JSON_EXTRACT(t.treatment_stages, '$[*].completed') IS NULL OR
                                JSON_CONTAINS(JSON_EXTRACT(t.treatment_stages, '$[*].completed'), 'false') = 0)";
+} elseif ($filter === 'cancelled') {
+    $where_conditions[] = "t.status = 'cancelled'";
 } elseif ($filter === 'in_progress') {
-    $where_conditions[] = "NOT ((t.status = 'completed' OR t.completed_at IS NOT NULL)
+    $where_conditions[] = "COALESCE(t.status, '') != 'cancelled' AND NOT ((t.status = 'completed' OR t.completed_at IS NOT NULL)
                               AND (t.treatment_stages IS NULL OR t.treatment_stages = '' OR t.treatment_stages = '[]' OR
                                    JSON_EXTRACT(t.treatment_stages, '$[*].completed') IS NULL OR
                                    JSON_CONTAINS(JSON_EXTRACT(t.treatment_stages, '$[*].completed'), 'false') = 0))";
@@ -315,6 +345,7 @@ try {
                a.appointment_time,
                u.full_name as doctor_name,
                CASE
+                   WHEN t.status = 'cancelled' THEN 'cancelled'
                    WHEN (t.status = 'completed' OR t.completed_at IS NOT NULL)
                         AND (t.treatment_stages IS NULL OR t.treatment_stages = '' OR t.treatment_stages = '[]' OR
                              JSON_EXTRACT(t.treatment_stages, '$[*].completed') IS NULL OR
@@ -597,6 +628,10 @@ $currentPage = 'treatments';
                            class="<?= $filter === 'in_progress' ? 'bg-yellow-500 text-white' : 'bg-gray-200 text-gray-700' ?> px-4 py-2 rounded-lg text-sm transition">
                             جارية
                         </a>
+                        <a href="?filter=cancelled<?= $search ? '&search=' . urlencode($search) : '' ?>"
+                           class="<?= $filter === 'cancelled' ? 'bg-gray-600 text-white' : 'bg-gray-200 text-gray-700' ?> px-4 py-2 rounded-lg text-sm transition">
+                            موقوفة
+                        </a>
                     </div>
                 </div>
                 
@@ -696,7 +731,9 @@ $currentPage = 'treatments';
                                         <?php if ($treatment['appointment_time']): ?>
                                             <li><i class="far fa-clock"></i> <span class="edsm-num"><?= date('H:i', strtotime($treatment['appointment_time'])) ?></span></li>
                                         <?php endif; ?>
-                                        <li><i class="far fa-user"></i> <?= $treatment['age'] ?> سنة - <?= $treatment['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></li>
+                                        <?php if ($treatment['patient_name'] !== WALKIN_NAME): ?>
+                                            <li><i class="far fa-user"></i> <?= $treatment['age'] ?> سنة - <?= $treatment['gender'] === 'male' ? 'ذكر' : 'أنثى' ?></li>
+                                        <?php endif; ?>
                                         <?php if (!empty($treatment['doctor_name'])): ?>
                                             <li class="<?= $treatment['doctor_id'] == $doctor_id ? 'is-mine' : '' ?>"><i class="fas fa-user-md"></i> <?= htmlspecialchars($treatment['doctor_name']) ?></li>
                                         <?php endif; ?>
@@ -705,6 +742,8 @@ $currentPage = 'treatments';
                                 <div class="tc-badges">
                                     <?php if ($is_completed): ?>
                                         <span class="tc-badge is-green"><i class="fas fa-check-circle"></i> مكتمل</span>
+                                    <?php elseif ($treatment['treatment_status'] === 'cancelled'): ?>
+                                        <span class="tc-badge is-red"><i class="fas fa-ban"></i> موقوف</span>
                                     <?php else: ?>
                                         <span class="tc-badge is-amber"><i class="fas fa-clock"></i> جاري</span>
                                     <?php endif; ?>
@@ -808,7 +847,7 @@ $currentPage = 'treatments';
                                 <?php endif; ?>
                                 <div class="tl-actions">
                                     <a href="treatment_details.php?id=<?= $treatment['id'] ?>" class="tc-btn is-primary"><i class="fas fa-eye"></i> عرض التفاصيل</a>
-                                    <?php if (!$is_completed): ?>
+                                    <?php if (!$is_completed && $treatment['treatment_status'] !== 'cancelled'): ?>
                                         <a href="treatment_new.php?complete_id=<?= $treatment['id'] ?>" class="tc-btn is-green"><i class="fas fa-check-circle"></i> إكمال العلاج</a>
                                     <?php endif; ?>
                                     <?php if ($treatment['cost'] > 0 && $remaining_balance > 0): ?>
@@ -817,6 +856,7 @@ $currentPage = 'treatments';
                                     <a href="treatments.php?action=edit&amp;id=<?= $treatment['id'] ?>" class="tc-btn"><i class="fas fa-pen"></i> تعديل</a>
                                     <a href="patient_profile.php?id=<?= $treatment['patient_id'] ?>" class="tc-btn"><i class="fas fa-user"></i> الملف الشخصي</a>
                                     <a href="treatment_new.php?patient_id=<?= $treatment['patient_id'] ?>" class="tc-btn"><i class="fas fa-plus"></i> علاج جديد</a>
+                                    <?= stopTreatmentButton($treatment, 'tc-btn', '<i class="fas fa-ban"></i> إيقاف', 'list') ?>
                                     <?= deleteTreatmentButton($treatment, $type_name, 'tc-btn is-red', '<i class="fas fa-trash-alt"></i> حذف') ?>
                                 </div>
                             </footer>

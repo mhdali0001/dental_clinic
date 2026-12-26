@@ -52,6 +52,12 @@ $navItems = [
         'label' => 'المتابعات',
         'badge' => null
     ],
+    'tasks' => [
+        'url' => $doctorBase . 'tasks.php',
+        'icon' => 'fas fa-list-check',
+        'label' => 'المهام',
+        'badge' => null
+    ],
     'patient_balance' => [
         'url' => $nurseBase . 'patient_balance.php',
         'icon' => 'fas fa-wallet',
@@ -91,12 +97,20 @@ try {
         // Incomplete treatments count
         $stmt = $pdo->prepare("
             SELECT COUNT(*) FROM treatments
-            WHERE doctor_id = ? AND (status IS NULL OR status != 'completed')
+            WHERE doctor_id = ? AND (status IS NULL OR status NOT IN ('completed', 'cancelled'))
         ");
         $stmt->execute([$doctor_id]);
         $incompleteTreatments = $stmt->fetchColumn();
         if ($incompleteTreatments > 0) {
             $navItems['treatments']['badge'] = $incompleteTreatments;
+        }
+
+        // مهامي غير المنجزة (الجدول قد لا يكون أُنشئ بعد)
+        try {
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM tasks WHERE assignee_id = ? AND status <> 'done'");
+            $stmt->execute([$doctor_id]);
+            $navItems['tasks']['badge'] = $stmt->fetchColumn() ?: null;
+        } catch (PDOException $e) {
         }
 
         // Follow-ups needing attention (overdue + today)
@@ -144,5 +158,6 @@ $appLogoutUrl = '../logout.php';
 $appQuickActions = [
     ['url' => $doctorBase . 'treatment_new.php', 'icon' => 'fas fa-plus', 'title' => 'علاج جديد'],
     ['url' => $doctorBase . 'appointments.php', 'icon' => 'fas fa-calendar-day', 'title' => 'مواعيد اليوم'],
+    ['url' => $doctorBase . 'walkin.php', 'icon' => 'fas fa-cash-register', 'title' => 'دفعة بدون ملف مريض'],
 ];
 include __DIR__ . '/../../includes/app_header.php';

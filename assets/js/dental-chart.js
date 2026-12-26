@@ -36,6 +36,8 @@
     let readonly = false;
     const selected = new Set();
     let teeth = []; // {n, q}
+    let colors = {}; // لون كل سن حسب نوع علاجه
+    let color = ''; // لون التحديد في نموذج العلاج
 
     const fdi = (q, k, p) => (k === 'prim' ? q + 4 : q) * 10 + p;
     const baseQ = n => { const q = Math.floor(n / 10); return q > 4 ? q - 4 : q; };
@@ -122,7 +124,7 @@
                     const n = fdi(q, t.k, t.p), sh = shape(type, w, d), inf = info(n);
                     teeth.push({ n, q });
                     html += `<g class="tooth ${t.k === 'prim' ? 'prim' : ''} ${selected.has(n) ? 'on' : ''}" data-n="${n}" tabindex="${readonly ? -1 : 0}" role="checkbox"
-                               aria-checked="${selected.has(n)}" aria-label="${n} ${inf.name} ${inf.loc}" style="--i:${idx++}">
+                               aria-checked="${selected.has(n)}" aria-label="${n} ${inf.name} ${inf.loc}" style="--i:${idx++}${colors[n] || color ? ';--c:' + (colors[n] || color) : ''}">
                                <title>${n} — ${inf.name} (${inf.loc})</title>
                                <g transform="translate(${f(x)} ${f(y)}) scale(${sx} ${sy}) rotate(${f(phi)})">
                                  <path class="crown" d="${sh.crown}"/><path class="groove" d="${sh.groove}"/>
@@ -228,11 +230,14 @@
         get: () => [...selected].sort((a, b) => a - b),
         set: arr => { selected.clear(); arr.forEach(n => selected.add(+n)); render(); },
         dentition: t => { set = t; render(); },
+        all: () => { if (!readonly) { teeth.forEach(t => selected.add(t.n)); sync(); } },
+        color: c => { color = c || ''; svg.querySelectorAll('.tooth').forEach(g => color ? g.style.setProperty('--c', color) : g.style.removeProperty('--c')); },
         readonly: v => { readonly = !!v; root.classList.toggle('is-readonly', readonly); render(); }
     };
     // إعداد أولي اختياري من خصائص العنصر: data-dentition و data-teeth و data-readonly
     if (['perm', 'mixed', 'prim'].includes(root.dataset.dentition)) set = root.dataset.dentition;
     if (root.hasAttribute('data-readonly')) { readonly = true; root.classList.add('is-readonly'); }
     try { JSON.parse(root.dataset.teeth || '[]').forEach(n => selected.add(+n)); } catch (err) { /* قائمة أسنان غير صالحة */ }
+    try { colors = JSON.parse(root.dataset.colors || '{}'); } catch (err) { colors = {}; }
     render();
 })();

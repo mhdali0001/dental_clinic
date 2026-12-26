@@ -3,6 +3,7 @@ session_start();
 require_once '../config/database.php';
 require_once '../includes/functions.php';
 require_once '../includes/xlsx.php';
+require_once '../includes/treatment_helpers.php';
 
 // التحقق من تسجيل الدخول ونوع المستخدم
 checkLogin('doctor');
@@ -33,6 +34,7 @@ $filterLabels = [
     'followup'  => 'متابعة',
     'unpaid'    => 'مستحقات',
     'chronic'   => 'حالات مزمنة',
+    'inactive'  => 'غير النشطة',
 ];
 
 // رابط يحافظ على المعاملات الحالية مع تغيير بعضها
@@ -52,6 +54,22 @@ $newSql = "p.registration_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')";
 // ملفات المرضى مشتركة بين جميع الأطباء
 $where_conditions = ["p.status = 'active'"];
 $params = [];
+if ($filter === 'inactive') { // الملفات التي أُلغي تنشيطها (دون ملف الزيارات العابرة)
+    $where_conditions = ["p.status = 'inactive'", "p.name != ?"];
+    $params[] = WALKIN_NAME;
+}
+
+// إعادة تنشيط ملف
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'reactivate') {
+    $id = (int)($_POST['patient_id'] ?? 0);
+    $stmt = $pdo->prepare("UPDATE patients SET status = 'active' WHERE id = ? AND status = 'inactive'");
+    $stmt->execute([$id]);
+    if ($stmt->rowCount()) {
+        logActivity($doctor_id, 'update', 'patients', $id, 'إعادة تنشيط ملف المريض');
+    }
+    header('Location: patient_profile.php?id=' . $id);
+    exit;
+}
 
 if ($search !== '') {
     $search_sql = searchCondition($search, ['p.name', 'p.phone', 'p.email', 'p.medical_history'], $params);
@@ -105,11 +123,11 @@ $order_clause = 'ORDER BY ' . $sortColumns[$sort] . ' ' . strtoupper($dir) . ($s
 try {
     // تصدير الأسماء والأرقام: كل نتائج البحث والتصفية الحالية، لا الصفحة المعروضة فقط
     if (isset($_GET['export'])) {
-        $stmt = $pdo->prepare("SELECT p.name, p.phone FROM patients p WHERE $where_clause ORDER BY TRIM(p.name)");
+        $stmt = $pdo->prepare("SELECT p.id, p.name, p.phone FROM patients p WHERE $where_clause ORDER BY p.id");
         $stmt->execute($params);
-        $rows = array_map(fn($p) => [trim($p['name']), trim((string)$p['phone'])], $stmt->fetchAll(PDO::FETCH_ASSOC));
+        $rows = array_map(fn($p) => [(int)$p['id'], trim($p['name']), trim((string)$p['phone'])], $stmt->fetchAll(PDO::FETCH_ASSOC));
         logActivity($doctor_id, 'export', 'patients', null, 'تصدير أسماء وأرقام المرضى (' . count($rows) . ')');
-        sendXlsx('أسماء وأرقام المرضى ' . date('Y-m-d'), ['المرضى' => array_merge([['اسم المريض', 'رقم الهاتف']], $rows)]);
+        sendXlsx('أسماء وأرقام المرضى ' . date('Y-m-d'), ['المرضى' => array_merge([['رقم المجلد', 'اسم المريض', 'رقم الهاتف']], $rows)]);
     }
 
     $count_stmt = $pdo->prepare("SELECT COUNT(*) FROM patients p WHERE $where_clause");
@@ -283,6 +301,17 @@ function sortHeader($label, $key, $sort, $dir) {
                         <?php if ($search !== ''): ?><span class="edsm-chip">بحث: <?= htmlspecialchars($search) ?></span><?php endif; ?>
                         <a href="patients.php" class="edsm-link text-sm"><i class="fas fa-times"></i> مسح التصفية</a>
                     </div>
+                <?php endif; ?>
+
+                <?php if ($filter === 'inactive'): ?>
+                    <p class="mb-3 text-sm text-gray-600"><i class="fas fa-info-circle"></i> الملف الذي يُلغى تنشيطه لا يُحذف: يبقى هنا بكل علاجاته ودفعاته ويمكن إعادة تنشيطه.</p>
+                    <?php foreach ($patients as $patient): ?>
+                        <form method="POST" action="patients.php" class="inline-block mb-3 ml-2">
+                            <input type="hidden" name="action" value="reactivate">
+                            <input type="hidden" name="patient_id" value="<?= $patient['id'] ?>">
+                            <button type="submit" class="edsm-btn edsm-btn-outline-green"><i class="fas fa-rotate-left"></i> إعادة تنشيط <?= htmlspecialchars($patient['name']) ?></button>
+                        </form>
+                    <?php endforeach; ?>
                 <?php endif; ?>
 
                 <?php if (empty($patients)): ?>

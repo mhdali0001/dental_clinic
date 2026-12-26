@@ -1,7 +1,7 @@
 // Service Worker لتطبيق EDSM
 // لا تُخزَّن أي صفحة PHP ولا أي رد من الـ API: فيها بيانات المرضى والحسابات ويجب أن تأتي من الخادم دائماً.
 // يُخزَّن فقط: ملفات assets الثابتة وشاشة الإدخال دون اتصال (لا تحتوي بيانات من الخادم).
-const CACHE = 'edsm-v2';
+const CACHE = 'edsm-v3';
 const OFFLINE = new URL('offline.html', self.location).href;
 const PRECACHE = ['offline.html', 'assets/js/pwa.js', 'assets/js/offline.js'].map(p => new URL(p, self.location).href);
 const ASSETS = new URL('assets/', self.location).pathname;

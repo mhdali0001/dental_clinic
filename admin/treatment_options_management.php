@@ -21,9 +21,9 @@ function parsePrice($value) {
     return round((float)$value, 2);
 }
 
-// وحدة السعر: للسن الواحد أو للفك الواحد (مثل الجهاز الأكريلي)
+// وحدة السعر: للسن الواحد، أو للفك الواحد (مثل الجهاز الأكريلي)، أو للفم كاملاً (مثل التقليح)
 function parsePriceUnit($value) {
-    return $value === 'jaw' ? 'jaw' : 'tooth';
+    return in_array($value, ['jaw', 'mouth'], true) ? $value : 'tooth';
 }
 
 try {

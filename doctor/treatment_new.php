@@ -126,6 +126,57 @@ function recordTreatmentPayment($patient_id, $treatment_id, $payment, $amount, $
         . ($left > 0 ? 'المتبقي ' . formatSyrianCurrency($left) . ' ل.س' : 'مدفوع بالكامل') . ')';
 }
 
+// عدة أنواع علاج من شاشة واحدة (لبية ووتد وتاج): يُحفظ كل نوع علاجاً مستقلاً بخياراته ومراحله وحصته من التكلفة.
+// حصة النوع = سعر خياراته؛ ما زاد على الأسعار يُقسَّم على الأنواع التي لا سعر لها، والخصم يوزَّع بنسبة الأسعار
+function splitTreatmentParts($pdo, array $types, array $option_ids, array $teeth, array $stages, $cost, $details) {
+    $options = [];
+    if ($option_ids) {
+        $in = implode(',', array_map('intval', $option_ids));
+        $options = $pdo->query("SELECT * FROM treatment_options WHERE id IN ($in) ORDER BY display_order, name_ar")->fetchAll(PDO::FETCH_ASSOC);
+    }
+    $jaws = count(array_unique(array_map(fn($n) => in_array(intdiv((int)$n, 10), [1, 2, 5, 6], true) ? 'up' : 'low', $teeth)));
+    $parts = $all_names = [];
+    foreach ($types as $type) {
+        $mine = array_filter($options, fn($o) => $o['treatment_type_code'] === $type);
+        $ids = array_map('intval', array_column($mine, 'id'));
+        $weight = 0;
+        foreach ($mine as $o) {
+            $unit = $o['price_unit'] ?? 'tooth';
+            $weight += (float)$o['price'] * ($unit === 'mouth' ? 1 : max(1, $unit === 'jaw' ? $jaws : count($teeth)));
+        }
+        $names = array_column($mine, 'name_ar');
+        $all_names = array_merge($all_names, $names);
+        $parts[] = [
+            'type' => $type, 'weight' => $weight, 'cost' => null, 'details' => implode('، ', $names),
+            // مرحلة بلا خيار تبقى مع النوع الأول
+            'stages' => array_values(array_filter($stages, fn($s) => in_array($s['option_id'] ?? 0, $ids, true) || (!$parts && empty($s['option_id'])))),
+        ];
+    }
+    // تفاصيل كتبها الطبيب بنفسه تُحفظ مع كل علاج
+    if ($details !== implode('، ', $all_names)) {
+        foreach ($parts as &$part) {
+            $part['details'] = $details;
+        }
+        unset($part);
+    }
+    if ($cost !== null) {
+        $priced = array_sum(array_column($parts, 'weight'));
+        $unpriced = count(array_filter($parts, fn($p) => !$p['weight']));
+        $left = $cost;
+        foreach ($parts as $i => &$part) {
+            if ($unpriced && $cost >= $priced) {
+                $share = $part['weight'] ?: ($cost - $priced) / $unpriced;
+            } else {
+                $share = $priced > 0 ? $cost * $part['weight'] / $priced : 0;
+            }
+            $part['cost'] = $i === count($parts) - 1 ? round($left, 2) : min(round($share), $left);
+            $left = round($left - $part['cost'], 2);
+        }
+        unset($part);
+    }
+    return $parts;
+}
+
 // متابعة العلاج: بالتاريخ المحدد، أو بعد المدة المختارة من تاريخ العلاج
 function createTreatmentFollowUp($pdo, $treatment_id, $patient_id, $treatment_date, $period, $date, $priority, $notes, $doctor_id) {
     if (!$date && $period) {
@@ -292,6 +343,9 @@ if ($post_action === 'save_treatment') {
     $treatment_date = (string)($_POST['treatment_date'] ?? '');
     $teeth = parseTeeth($_POST['selected_teeth'] ?? '[]');
     $stages = cleanStages($_POST['treatment_stages'] ?? '[]');
+    $extra_types = json_decode((string)($_POST['treatment_types'] ?? ''), true);
+    $types_chosen = array_values(array_unique(array_merge([$treatment_type],
+        array_filter(is_array($extra_types) ? $extra_types : [], 'is_string'))));
     $appointment_id = (int)($_POST['appointment_id'] ?? 0) ?: null;
     $cost = postedCost();
     $period = in_array((int)($_POST['follow_up_period'] ?? 0), [3, 6, 9], true) ? (int)$_POST['follow_up_period'] : 0;
@@ -313,9 +367,12 @@ if ($post_action === 'save_treatment') {
             $missing[] = 'الأسنان';
         }
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM treatment_types WHERE code = ?");
-        $stmt->execute([$treatment_type]);
-        if (!$stmt->fetchColumn()) {
-            $missing[] = 'نوع العلاج';
+        foreach ($types_chosen as $code) {
+            $stmt->execute([$code]);
+            if (!$stmt->fetchColumn()) {
+                $missing[] = 'نوع العلاج';
+                break;
+            }
         }
         if (!validDate($treatment_date) || $treatment_date > $today) {
             $missing[] = 'تاريخ العلاج (لا يكون في المستقبل)';
@@ -342,6 +399,12 @@ if ($post_action === 'save_treatment') {
     } else {
         try {
             $pdo->beginTransaction();
+            $details = trim($_POST['treatment_details'] ?? '');
+            $option_ids = json_decode((string)($_POST['option_ids'] ?? ''), true);
+            $parts = count($types_chosen) > 1
+                ? splitTreatmentParts($pdo, $types_chosen, is_array($option_ids) ? $option_ids : [], $teeth, $stages, $cost, $details)
+                : [['type' => $treatment_type, 'cost' => $cost, 'details' => $details, 'stages' => $stages]];
+
             $stmt = $pdo->prepare("
                 INSERT INTO treatments (patient_id, appointment_id, treatment_date, treatment_type,
                                         symptoms, diagnosis, treatment_details, medications, cost, agreed_cost_note,
@@ -349,14 +412,22 @@ if ($post_action === 'save_treatment') {
                                         status, completed_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, NOW(), NULL))
             ");
-            $stmt->execute([
-                $patient_id, $appointment_id, $treatment_date, $treatment_type,
-                trim($_POST['symptoms'] ?? ''), trim($_POST['diagnosis'] ?? ''), trim($_POST['treatment_details'] ?? ''),
-                trim($_POST['medications'] ?? ''), $cost, mb_substr(trim($_POST['agreed_cost_note'] ?? ''), 0, 500) ?: null, $followup_date, trim($_POST['notes'] ?? ''), $doctor_id,
-                json_encode($teeth), json_encode($complete_now ? closeStages($stages, $today) : $stages, JSON_UNESCAPED_UNICODE),
-                $complete_now ? 'completed' : 'in_progress', (int)$complete_now,
-            ]);
-            $treatment_id = $pdo->lastInsertId();
+            foreach ($parts as $i => &$part) {
+                // الموعد والملاحظات والكلفة المتفق عليها والمتابعة تُسجَّل مرة واحدة مع العلاج الأول
+                $first = $i === 0;
+                $stmt->execute([
+                    $patient_id, $first ? $appointment_id : null, $treatment_date, $part['type'],
+                    trim($_POST['symptoms'] ?? ''), trim($_POST['diagnosis'] ?? ''), $part['details'],
+                    trim($_POST['medications'] ?? ''), $part['cost'],
+                    $first ? (mb_substr(trim($_POST['agreed_cost_note'] ?? ''), 0, 500) ?: null) : null,
+                    $first ? $followup_date : null, $first ? trim($_POST['notes'] ?? '') : '', $doctor_id,
+                    json_encode($teeth), json_encode($complete_now ? closeStages($part['stages'], $today) : $part['stages'], JSON_UNESCAPED_UNICODE),
+                    $complete_now ? 'completed' : 'in_progress', (int)$complete_now,
+                ]);
+                $part['id'] = $pdo->lastInsertId();
+            }
+            unset($part);
+            $treatment_id = $parts[0]['id'];
             // الأسنان محفوظة في teeth_numbers (FDI)؛ جدول tooth_treatments يقبل ترقيم 1-32 فقط ولا تقرؤه أي صفحة
 
             // ربط العلاج بموعد يغلق الموعد
@@ -373,15 +444,29 @@ if ($post_action === 'save_treatment') {
 
             // ضمن نفس المعاملة: لا يُحفظ العلاج دون دفعته ولا العكس (وتُحدَّث حالة دفع العلاج)
             $payment_message = '';
-            if ($payment['mode']) {
+            if ($payment['mode'] && count($parts) === 1) {
                 $payment_message = recordTreatmentPayment($patient_id, $treatment_id, $payment, $payment_amount, $cost);
+            } elseif ($payment['mode']) {
+                // الدفعة تسدّد العلاجات بالترتيب
+                $remaining = $payment_amount;
+                foreach ($parts as $part) {
+                    $share = round(min($remaining, (float)$part['cost']), 2);
+                    if ($share > 0) {
+                        recordTreatmentPayment($patient_id, $part['id'], $payment, $share, $part['cost']);
+                        $remaining = round($remaining - $share, 2);
+                    }
+                }
+                $payment_message = ' وتسجيل دفعة بمبلغ ' . formatSyrianCurrency($payment_amount) . ' ل.س ('
+                    . ($cost > $payment_amount ? 'المتبقي ' . formatSyrianCurrency($cost - $payment_amount) . ' ل.س' : 'مدفوع بالكامل') . ')';
             } else {
                 // قد يكون للمريض رصيد زائد يُخصم من المستحق على العلاج الجديد
                 updatePatientPaymentStatuses($patient_id);
             }
 
             if ($complete_now) {
-                logTreatmentActivity($pdo, $doctor_id, 'complete_treatment', $treatment_id, 'تم حفظ العلاج وإكماله للمريض');
+                foreach ($parts as $part) {
+                    logTreatmentActivity($pdo, $doctor_id, 'complete_treatment', $part['id'], 'تم حفظ العلاج وإكماله للمريض');
+                }
             }
             $pdo->commit();
             if ($submission) {
@@ -487,7 +572,7 @@ try {
     $types = [];
     foreach ($pdo->query("SELECT code, name_ar, description_ar, icon_class FROM treatment_types WHERE is_active = 1 ORDER BY display_order, name_ar") as $t) {
         $types[] = [
-            'code' => $t['code'], 'name' => $t['name_ar'], 'desc' => (string)$t['description_ar'],
+            'code' => $t['code'], 'color' => treatmentColor($t['code']), 'name' => $t['name_ar'], 'desc' => (string)$t['description_ar'],
             'icon' => $t['icon_class'] ?: 'fas fa-tooth', 'options' => $options_by_type[$t['code']] ?? [],
         ];
     }
@@ -578,6 +663,7 @@ if ($view_mode) {
         'teeth' => parseTeeth($_POST['selected_teeth'] ?? '[]'),
         'dentition' => in_array($_POST['dentition_type'] ?? '', ['perm', 'mixed', 'prim'], true) ? $_POST['dentition_type'] : null,
         'type' => $_POST['treatment_type'] ?? null,
+        'types' => json_decode((string)($_POST['treatment_types'] ?? ''), true) ?: [],
         'options' => is_array($option_ids) ? array_map('intval', $option_ids) : [],
         'stages' => cleanStages($_POST['treatment_stages'] ?? '[]'),
         'date' => $_POST['treatment_date'] ?? $today,
@@ -672,6 +758,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             <input type="hidden" name="selected_teeth" id="selectedTeeth" value="[]">
             <input type="hidden" name="treatment_stages" id="stagesJson" value="[]">
             <input type="hidden" name="treatment_type" id="treatmentType" value="">
+            <input type="hidden" name="treatment_types" id="treatmentTypes" value="">
             <input type="hidden" name="option_ids" id="optionIds" value="[]">
 
             <!-- ============ المريض والموعد ============ -->
@@ -759,6 +846,9 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             <div class="work">
                 <section class="card">
                     <h2 class="card-title"><i class="fas fa-stethoscope"></i>نوع العلاج</h2>
+                    <?php if (!$view_mode && !$edit_mode): ?>
+                        <p class="hint" style="margin: -6px 0 10px;">يمكن اختيار أكثر من علاج لنفس السن (مثل: علاج جذور + تاج)، ويُحفظ كل منها علاجاً مستقلاً.</p>
+                    <?php endif; ?>
                     <div class="types" id="types"></div>
                 </section>
 
@@ -964,6 +1054,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         const DATA = <?= json_encode($page_data, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const RO = DATA.mode === 'complete'; // إكمال علاج محفوظ: البيانات للعرض والمراحل قابلة للتقدم
         const EDIT = DATA.mode === 'edit'; // تعديل علاج محفوظ: كل البيانات قابلة للتغيير
+        const MULTI = DATA.mode === 'new'; // علاج جديد: يمكن اختيار أكثر من نوع
         const init = DATA.initial;
         let saved = null; // نوع العلاج المحفوظ وخياراته ومراحله (للعودة إليها عند التعديل)
         const COST_OPEN = init.costOpen; // علاج محفوظ بلا تكلفة: تُدخل عند إكماله
@@ -974,7 +1065,8 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
         const DENT_NAMES = { perm: 'أسنان دائمة', mixed: 'مختلطة', prim: 'أسنان لبنية' };
 
-        let type = null;
+        let type = null; // النوع الأول
+        let chosenTypes = []; // كل الأنواع المختارة
         let stages = [];
         let costManual = false;
         let detailsDirty = false;
@@ -1048,15 +1140,36 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                 pickType(saved.type, saved.options);
                 stages = saved.stages.map(s => ({ ...s }));
                 renderStages();
+            } else if (MULTI) {
+                toggleType(b.dataset.t);
             } else {
                 pickType(b.dataset.t);
             }
         });
 
-        function pickType(code, optionIds) {
-            type = DATA.types.find(t => t.code === code) || null;
+        // إضافة نوع أو إزالته مع إبقاء خيارات الأنواع الأخرى كما هي
+        function toggleType(code) {
+            const codes = chosenTypes.map(t => t.code), adding = !codes.includes(code);
+            const checked = selectedOptions().map(o => o.id);
+            const first = adding && DATA.types.find(t => t.code === code).options[0];
+            pickType(adding ? [...codes, code] : codes.filter(c => c !== code), first ? [...checked, first.id] : checked, true);
+        }
+
+        function pickType(codes, optionIds, fromUser = !optionIds) {
+            codes = [].concat(codes || []);
+            const code = codes[0];
+            chosenTypes = codes.map(c => DATA.types.find(t => t.code === c)).filter(Boolean);
+            type = chosenTypes[0] || null;
             $('#treatmentType').value = code || '';
-            document.querySelectorAll('.type').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === code));
+            $('#treatmentTypes').value = JSON.stringify(codes);
+            document.querySelectorAll('.type').forEach(b => b.setAttribute('aria-pressed', codes.includes(b.dataset.t)));
+            if (!type && MULTI && !code) {
+                $('#optsTitle').textContent = 'خيارات العلاج';
+                $('#optsAside').textContent = '';
+                $('#opts').innerHTML = '<p class="empty">اختر نوع العلاج لعرض خياراته.</p>';
+                onOptionsChange(fromUser);
+                return;
+            }
             if (!type) {
                 // نوع محفوظ لم يعد ضمن الأنواع النشطة
                 $('#optsTitle').textContent = 'خيارات العلاج';
@@ -1065,20 +1178,24 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                 calc();
                 return;
             }
-            $('#optsTitle').textContent = `خيارات ${type.name}`;
+            const many = chosenTypes.length > 1;
+            $('#optsTitle').textContent = many ? 'خيارات العلاج' : `خيارات ${type.name}`;
             $('#optsAside').textContent = RO ? '' : 'يمكن اختيار أكثر من خيار';
+            window.DentalChart.color(type.color);
             const chosen = optionIds || (type.options[0] ? [type.options[0].id] : []);
-            $('#opts').innerHTML = type.options.length ? type.options.map(o => `<label class="opt${RO ? ' is-readonly' : ''}">
+            const optionHtml = o => `<label class="opt${RO ? ' is-readonly' : ''}">
                     <input type="checkbox" value="${o.id}" ${chosen.includes(o.id) ? 'checked' : ''} ${RO ? 'disabled' : ''}>
                     <span class="t">${esc(o.name)}${o.desc ? `<small>${esc(o.desc)}</small>` : ''}</span>
-                    <span class="p">${o.price > 0 ? money(o.price) : '—'}<small>${o.price <= 0 ? 'حسب الحالة' : o.unit === 'jaw' ? 'للفك الواحد' : 'للسن الواحد'}</small></span></label>`).join('')
-                : '<p class="empty">لا توجد خيارات مسجلة لهذا النوع.</p>';
+                    <span class="p">${o.price > 0 ? money(o.price) : '—'}<small>${o.price <= 0 ? 'حسب الحالة' : o.unit === 'jaw' ? 'للفك الواحد' : o.unit === 'mouth' ? 'للفم كاملاً' : 'للسن الواحد'}</small></span></label>`;
+            $('#opts').innerHTML = chosenTypes.map(t => (many ? `<h3 class="opts-type"><i class="${esc(t.icon)}"></i> ${esc(t.name)}</h3>` : '')
+                + (t.options.map(optionHtml).join('') || '<p class="empty">لا توجد خيارات مسجلة لهذا النوع.</p>')).join('');
             if (RO && !chosen.length) $('#opts').innerHTML = '<p class="empty">لم تُحدَّد خيارات لهذا العلاج.</p>';
-            onOptionsChange(!optionIds);
+            onOptionsChange(fromUser);
         }
         $('#opts').addEventListener('change', () => onOptionsChange(true));
 
-        const selectedOptions = () => type ? [...document.querySelectorAll('#opts input:checked')].map(i => type.options.find(o => o.id === +i.value)).filter(Boolean) : [];
+        const selectedOptions = () => [...document.querySelectorAll('#opts input:checked')].map(i => chosenTypes.flatMap(t => t.options).find(o => o.id === +i.value)).filter(Boolean);
+        const typeNames = () => chosenTypes.map(t => t.name).join(' + ');
 
         function onOptionsChange(fromUser) {
             const opts = selectedOptions();
@@ -1086,9 +1203,22 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
             // تفاصيل العلاج = أسماء الخيارات المختارة ما لم يعدّلها الطبيب
             if (!RO && !detailsDirty) $('#details').value = opts.map(o => o.name).join('، ');
             if (!RO && fromUser) buildStages();
+            if (!RO && fromUser) wholeMouth(opts.some(o => o.unit === 'mouth'));
             calc();
         }
         $('#details').addEventListener('input', () => { detailsDirty = true; });
+
+        // علاج للفم كاملاً (كالتقليح) يحدد كل الأسنان ليظهر في المخطط، وإلغاؤه يعيد التحديد السابق
+        let beforeMouth = null;
+        function wholeMouth(on) {
+            if (on && !beforeMouth) {
+                beforeMouth = window.DentalChart.get();
+                window.DentalChart.all();
+            } else if (!on && beforeMouth) {
+                window.DentalChart.set(beforeMouth);
+                beforeMouth = null;
+            }
+        }
 
         /* ---------- التكلفة ---------- */
         const costInput = $('#costInput');
@@ -1096,7 +1226,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         // سعر الخيار للسن أو للفك (مثل الجهاز الأكريلي): يُضرب بعدد الأسنان المحددة أو بعدد الفكوك التي تقع فيها (قبل التحديد يُعرض سعر وحدة واحدة)
         const isUpper = n => [1, 2, 5, 6].includes(Math.floor(n / 10)); // أرباع الفك العلوي في ترقيم FDI
         const selectedJaws = () => [...new Set(window.DentalChart.get().map(n => isUpper(n) ? 'العلوي' : 'السفلي'))];
-        const unitCount = o => Math.max(1, (o.unit === 'jaw' ? selectedJaws() : window.DentalChart.get()).length);
+        const unitCount = o => o.unit === 'mouth' ? 1 : Math.max(1, (o.unit === 'jaw' ? selectedJaws() : window.DentalChart.get()).length);
         function autoCost() {
             const sub = selectedOptions().reduce((a, o) => a + o.price * unitCount(o), 0);
             const disc = Math.min(100, Math.max(0, +$('#discount').value || 0));
@@ -1115,6 +1245,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
                 const unitNote = o => {
                     const jaw = o.unit === 'jaw' && byUnits, jaws = selectedJaws();
                     if (o.price <= 0) return '';
+                    if (o.unit === 'mouth') return '<small>للفم كاملاً</small>';
                     if (times(o) > 1) return `<small>${money(o.price)} × ${times(o)}${jaw ? ' (الفكان العلوي والسفلي)' : ''}</small>`;
                     return jaw && jaws.length ? `<small>الفك ${jaws[0]}</small>` : '';
                 };
@@ -1322,7 +1453,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
         function summary() {
             const p = patientById(patientSelect.value);
             $('#saveSum').innerHTML = `<span>المريض: <b>${p ? esc(p.name) : '—'}</b></span>
-                <span>العلاج: <b>${type ? esc(type.name) : esc(init.typeName || '—')}</b></span>
+                <span>العلاج: <b>${type ? esc(typeNames()) : esc(init.typeName || '—')}</b></span>
                 <span>الأسنان: <b>${window.DentalChart.get().length}</b></span>
                 <span>الإجمالي: <b>${costInput.value !== '' ? money(costNow()) : '—'}</b></span>` +
                 (payMode() && !payIssue() ? `<span>المدفوع الآن: <b>${money(payNow())}</b></span>` : '');
@@ -1472,7 +1603,7 @@ $css_version = @filemtime(__DIR__ . '/../assets/css/treatment-form.css') ?: 1;
 
         if (init.cost !== null && init.cost !== '') { costInput.value = MoneyInput.format(Math.round(+init.cost * 100) / 100); costManual = true; }
         $('#discount').value = init.discount || 0;
-        if (init.type) pickType(init.type, init.options || []);
+        if (init.type) pickType(init.types?.length ? init.types : init.type, init.options || []);
         if (init.stages && init.stages.length) {
             const seen = {}; // ترتيب المرحلة ضمن خيارها، كما في buildStages
             stages = init.stages.map(s => ({ key: (s.option_id || 'saved') + ':' + (seen[s.option_id] = (seen[s.option_id] ?? -1) + 1), option_id: s.option_id || null,

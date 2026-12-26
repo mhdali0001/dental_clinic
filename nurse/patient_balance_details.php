@@ -119,9 +119,9 @@ if ($patient) {
                 <i class="fas fa-exclamation-triangle ml-1"></i> <?= htmlspecialchars($error_message) ?>
             </div>
         <?php endif; ?>
-        <?php if (isset($_GET['updated'])): ?>
+        <?php if (isset($_GET['updated']) || isset($_GET['deleted'])): ?>
             <div class="no-print bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded-lg mb-5">
-                <i class="fas fa-check-circle ml-1"></i> تم حفظ التعديلات بنجاح
+                <i class="fas fa-check-circle ml-1"></i> <?= isset($_GET['deleted']) ? 'تم حذف الدفعة' : 'تم حفظ التعديلات بنجاح' ?>
             </div>
         <?php endif; ?>
 

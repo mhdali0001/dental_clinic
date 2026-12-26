@@ -103,6 +103,7 @@ $asset = fn($file) => '../assets/' . $file . '?v=' . filemtime(__DIR__ . '/../..
         <?php endif; ?>
 
         <?php if (!$patient): ?>
+            <p style="margin-bottom: 12px;"><a href="../doctor/walkin.php" class="edsm-link"><i class="fas fa-cash-register"></i> دفعة بدون ملف مريض (استشارة، إلصاق جسر...)</a></p>
             <section class="pay-card pay-pick">
                 <h2><i class="fas fa-user"></i> لمن الدفعة؟</h2>
                 <select id="patientSelect" aria-label="المريض">
@@ -135,12 +136,6 @@ $asset = fn($file) => '../assets/' . $file . '?v=' . filemtime(__DIR__ . '/../..
                         <a href="?action=add_payment" class="pay-link"><i class="fas fa-rotate"></i> تغيير المريض</a>
                     </div>
 
-                    <?php if (!$treatments): ?>
-                        <div class="pay-card pay-empty">
-                            <p>لا يوجد علاج مسجل لهذا المريض، وكل دفعة يجب أن ترتبط بعلاج.</p>
-                            <a href="../doctor/treatment_new.php?patient_id=<?= $patient['id'] ?>" class="pay-btn"><i class="fas fa-plus"></i> تسجيل علاج</a>
-                        </div>
-                    <?php else: ?>
                         <div class="pay-cols">
                         <section class="pay-card">
                             <h2><i class="fas fa-tooth"></i> العلاج</h2>
@@ -168,6 +163,13 @@ $asset = fn($file) => '../assets/' . $file . '?v=' . filemtime(__DIR__ . '/../..
                                         </span>
                                     </label>
                                 <?php endforeach; ?>
+                                <label class="pay-treatment">
+                                    <input type="radio" name="treatment_id" value="0" data-cost="0" data-left="0"<?= !$treatments || $posted('treatment_id') === '0' ? ' checked' : '' ?>>
+                                    <span class="pay-t-info">
+                                        <b>دفعة على الحساب</b>
+                                        <small>دون علاج محدد: تُحسب رصيداً للمريض وتُخصم من علاجاته</small>
+                                    </span>
+                                </label>
                             </div>
                             <?php if ($settled_count && $settled_count < count($treatments)): ?>
                                 <button type="button" class="pay-link" id="showSettled">عرض العلاجات المسدَّدة (<?= $settled_count ?>)</button>
@@ -212,7 +214,6 @@ $asset = fn($file) => '../assets/' . $file . '?v=' . filemtime(__DIR__ . '/../..
                         </div>
                         </div>
                         </div>
-                    <?php endif; ?>
                 </form>
 
                 <aside class="pay-side">

@@ -27,6 +27,8 @@ $appTabs = array_intersect_key($appNav, array_flip($appTabKeys));
 $appMoreItems = array_diff_key($appNav, $appTabs);
 $appMoreCount = array_sum(array_map(fn($item) => (int)$item['badge'], array_intersect_key($appNotifications, $appMoreItems)));
 $appTabLabels = ['doctors' => 'الأطباء']; // تسميات أقصر للمساحة الضيقة
+// الطبيب والممرضة: جرس حيّ من api/notifications.php (والأدمن: العدّادات أعلاه)
+$appLiveRole = in_array($_SESSION['user_role'] ?? '', ['doctor', 'nurse'], true) ? $_SESSION['user_role'] : '';
 $appLogoutAttr = !empty($appLogoutConfirm) ? 'onclick="if (!confirm(\'هل تريد تسجيل الخروج؟\')) return false; try { sessionStorage.clear(); } catch (e) {}"' : '';
 
 // تاريخ احتياطي من الخادم؛ يُستبدل بتاريخ جهاز المستخدم عبر JavaScript
@@ -38,6 +40,10 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
 <link href="<?= $appAssetBase ?>css/edsm-mobile.css?v=<?= filemtime(__DIR__ . '/../assets/css/edsm-mobile.css') ?>" rel="stylesheet" media="screen and (max-width: 1023px)">
 <script src="<?= $appAssetBase ?>js/edsm-mobile.js?v=<?= filemtime(__DIR__ . '/../assets/js/edsm-mobile.js') ?>" defer></script>
 <script src="<?= $appAssetBase ?>js/pwa.js?v=<?= filemtime(__DIR__ . '/../assets/js/pwa.js') ?>"></script>
+<?php if ($appLiveRole): ?>
+<link href="<?= $appAssetBase ?>css/notifications.css?v=<?= filemtime(__DIR__ . '/../assets/css/notifications.css') ?>" rel="stylesheet">
+<script src="<?= $appAssetBase ?>js/notifications.js?v=<?= filemtime(__DIR__ . '/../assets/js/notifications.js') ?>" defer></script>
+<?php endif; ?>
 <script>
     // الأيقونة في تبويب المتصفح (الصفحات لا تضعها في <head>)
     (function () {
@@ -103,6 +109,23 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
                     </a>
                 <?php endif; ?>
 
+                <?php if ($appLiveRole): ?>
+                <details class="edsm-menu" id="edsmNotify" data-api="<?= $appAssetBase ?>../api/notifications.php">
+                    <summary class="edsm-tool-btn" title="التنبيهات" aria-label="التنبيهات">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M10 5a2 2 0 1 1 4 0 7 7 0 0 1 4 6v3a4 4 0 0 0 2 3H4a4 4 0 0 0 2-3v-3a7 7 0 0 1 4-6"/>
+                            <path d="M9 17v1a3 3 0 0 0 6 0v-1"/>
+                        </svg>
+                        <span class="edsm-badge" hidden></span>
+                    </summary>
+                    <div class="edsm-menu-panel ntf-panel">
+                        <?php if ($appLiveRole === 'doctor'): ?>
+                            <button type="button" class="ntf-call">استدعاء المريض التالي</button>
+                        <?php endif; ?>
+                        <div class="ntf-list"><div class="edsm-menu-empty">جارٍ التحميل…</div></div>
+                    </div>
+                </details>
+                <?php else: ?>
                 <details class="edsm-menu">
                     <summary class="edsm-tool-btn" title="التنبيهات" aria-label="التنبيهات">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -127,6 +150,7 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
                         <?php endif; ?>
                     </div>
                 </details>
+                <?php endif; ?>
             </div>
             <span class="edsm-sep" aria-hidden="true"></span>
 
@@ -154,6 +178,7 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
                         <a href="<?= htmlspecialchars($appSettingsUrl) ?>"><i class="fas fa-cog text-gray-500"></i> الإعدادات</a>
                         <hr>
                     <?php endif; ?>
+                    <a href="<?= $appAssetBase ?>../offline.html"><i class="fas fa-wifi text-gray-500"></i> العمل دون اتصال</a>
                     <button type="button" data-pwa-install hidden><i class="fas fa-download text-gray-500"></i> تثبيت التطبيق</button>
                     <a href="<?= htmlspecialchars($appLogoutUrl ?? '../logout.php') ?>" class="edsm-danger" <?= $appLogoutAttr ?>>
                         <i class="fas fa-sign-out-alt"></i> تسجيل الخروج
@@ -239,6 +264,7 @@ $appMonths = [1 => 'يناير', 'فبراير', 'مارس', 'أبريل', 'ما
             <?php if (!empty($appSettingsUrl)): ?>
                 <a href="<?= htmlspecialchars($appSettingsUrl) ?>" class="edsm-sheet-item"><i class="fas fa-cog"></i><span>الإعدادات</span></a>
             <?php endif; ?>
+            <a href="<?= $appAssetBase ?>../offline.html" class="edsm-sheet-item"><i class="fas fa-wifi"></i><span>العمل دون اتصال</span></a>
             <button type="button" class="edsm-sheet-item" data-pwa-install hidden><i class="fas fa-download"></i><span>تثبيت التطبيق</span></button>
         </div>
         <a href="<?= htmlspecialchars($appLogoutUrl ?? '../logout.php') ?>" class="edsm-sheet-logout" <?= $appLogoutAttr ?>><i class="fas fa-sign-out-alt"></i> تسجيل الخروج</a>

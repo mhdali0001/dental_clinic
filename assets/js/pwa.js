@@ -80,6 +80,27 @@
         link.hidden = !count;
         link.textContent = 'إدخالات لم تُرسل: ' + count;
     }
+    // شريط أحمر ما دام الجهاز بلا اتصال
+    function connection() {
+        if (!document.querySelector('.edsm-topbar')) return;
+        var bar = document.getElementById('edsmOffline');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'edsmOffline';
+            bar.className = 'edsm-offline';
+            bar.setAttribute('role', 'alert');
+            var link = document.createElement('a');
+            link.href = new URL('offline.html', root).href;
+            link.textContent = 'افتح شاشة الإدخال';
+            bar.append('لا يوجد اتصال، لن يُحفظ ما تدخله هنا. ', link);
+            document.body.appendChild(bar);
+        }
+        bar.hidden = navigator.onLine;
+    }
+    window.addEventListener('offline', connection);
+    window.addEventListener('online', connection);
+    document.addEventListener('DOMContentLoaded', connection);
+
     document.addEventListener('edsm:queue', notice);
     window.addEventListener('online', function () { sync(); });
     window.addEventListener('storage', function (e) { if (e.key === KEY) document.dispatchEvent(new Event('edsm:queue')); });

@@ -86,11 +86,11 @@
 .tx .tooth.prim .crown { fill: var(--milk); stroke: var(--milk-edge); stroke-dasharray: 3 2; }
 .tx .tooth.prim .groove { stroke: #b7cbdb; }
 .tx .tooth:hover .crown { fill: var(--accent-soft); stroke: var(--accent); }
-.tx .tooth.on .crown { fill: var(--accent); stroke: #09565e; stroke-dasharray: none; }
+.tx .tooth.on .crown { fill: var(--c, var(--accent)); stroke: var(--c, #09565e); stroke-dasharray: none; }
 .tx .tooth.on .groove { stroke: rgba(255, 255, 255, .55); }
 .tx .tooth:focus-visible .crown { stroke: var(--focus); stroke-width: 2.6; }
 .tx .num { font-size: 12px; font-weight: 700; fill: var(--ink-2); text-anchor: middle; dominant-baseline: central; pointer-events: none; font-family: 'Montserrat', sans-serif; }
-.tx .tooth.on .num { fill: var(--accent); }
+.tx .tooth.on .num { fill: var(--c, var(--accent)); }
 .tx .gum { fill: none; stroke: var(--gum); stroke-linecap: round; stroke-linejoin: round; }
 .tx .mid { stroke: #b9c8cb; stroke-dasharray: 4 5; }
 .tx .side { font-size: 12px; fill: var(--ink-2); }
@@ -517,9 +517,10 @@
 .tx.tx-mini .chart svg .side { display: none; }
 .tx.tx-mini .tooth.on { cursor: pointer; }
 .tx.tx-mini .tooth.on:focus-visible .crown { stroke: var(--focus); stroke-width: 3; }
-.tx.tx-mini .tooth.on.is-progress .crown { fill: #E0474C; stroke: #C23A3F; }
-.tx.tx-mini .tooth.on.is-progress .num { fill: #C23A3F; }
-.tx.tx-mini .sw.p { background: #E0474C; border-color: #C23A3F; }
+.tx.tx-mini .tooth.on.is-progress .crown { stroke: #111827; stroke-width: 2.6; stroke-dasharray: 4 3; }
+.tx.tx-mini .sw.p { background: #fff; border: 2px dashed #111827; }
+.tx.tx-mini .sw.c { background: var(--c); border-color: var(--c); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.tx.tx-mini .legend { flex-wrap: wrap; }
 .tx.tx-mini .legend { margin: 10px 0 0; gap: 14px; font-size: .76rem; }
 .tx.tx-mini .seg-dent { display: flex; justify-content: center; gap: 4px; margin-bottom: 8px; }
 .tx.tx-mini .seg-dent button { font: inherit; font-size: .76rem; font-weight: 700; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink-2); cursor: pointer; }
@@ -535,3 +536,6 @@
     .tx .pay-figs { gap: 6px; }
     .tx .pay-figs b { font-size: .82rem; white-space: nowrap; }
 }
+
+/* عنوان كل نوع عند اختيار أكثر من علاج */
+.tx .opts-type { grid-column: 1 / -1; margin: 8px 0 0; font-size: .85rem; font-weight: 800; color: var(--accent); }

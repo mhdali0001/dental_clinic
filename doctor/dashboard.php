@@ -283,6 +283,7 @@ $currentPage = 'dashboard';
                 </ul>
                 <div class="dash-hero-buttons">
                     <a href="treatment_new.php" class="dash-hero-btn is-primary"><i class="fas fa-plus"></i> إضافة علاج جديد</a>
+                    <a href="../nurse/patients.php?action=add" class="dash-hero-btn"><i class="fas fa-user-plus"></i> مريض جديد</a>
                     <a href="../nurse/appointments.php?action=add" class="dash-hero-btn"><i class="fas fa-calendar-plus"></i> حجز موعد</a>
                 </div>
             </div>
@@ -521,6 +522,7 @@ $currentPage = 'dashboard';
                 </div>
                 <p>إجمالي تكلفة علاجاتك هذا الشهر</p>
                 <div class="dash-revenue-links">
+                    <a href="walkin.php"><i class="fas fa-cash-register"></i><span>دفعة بدون ملف مريض</span><i class="fas fa-chevron-left"></i></a>
                     <a href="treatments.php?filter=unpaid"><i class="fas fa-exclamation-circle"></i><span>العلاجات غير المدفوعة</span><i class="fas fa-chevron-left"></i></a>
                     <a href="patients.php?filter=followup"><i class="fas fa-user-clock"></i><span>مواعيد المتابعة</span><i class="fas fa-chevron-left"></i></a>
                     <a href="reports.php"><i class="fas fa-chart-bar"></i><span>التقارير التفصيلية</span><i class="fas fa-chevron-left"></i></a>

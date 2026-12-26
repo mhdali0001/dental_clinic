@@ -27,7 +27,7 @@ if (is_string($_POST['amount'] ?? null)) {
     $_POST['amount'] = parseMoney($_POST['amount']);
 }
 
-// التحقق من الدفعة المرسلة؛ يعيد معرّف العلاج (كل دفعة يجب أن ترتبط بعلاج للمريض نفسه)
+// التحقق من الدفعة المرسلة؛ يعيد معرّف العلاج (علاج للمريض نفسه)، أو null لدفعة على الحساب ("0")
 function validatePaymentInput($pdo, $patient_id, $payment_methods) {
     if (!is_numeric($_POST['amount'] ?? '') || (float)$_POST['amount'] <= 0) {
         throw new InvalidArgumentException('المبلغ يجب أن يكون أكبر من صفر');
@@ -39,6 +39,9 @@ function validatePaymentInput($pdo, $patient_id, $payment_methods) {
         throw new InvalidArgumentException('يرجى اختيار طريقة الدفع');
     }
 
+    if (($_POST['treatment_id'] ?? '') === '0') {
+        return null; // تُحسب رصيداً للمريض وتُخصم من علاجاته
+    }
     $treatment_id = (int)($_POST['treatment_id'] ?? 0);
     if (!$treatment_id) {
         throw new InvalidArgumentException('يرجى اختيار العلاج الذي تخصه الدفعة');
@@ -105,7 +108,24 @@ if ($payment_to_edit) {
 
     $edit_payment_date = substr((string)$payment_to_edit['payment_date'], 0, 10);
 
-    if ($_POST) {
+    // حذف الدفعة بالكامل (من نفس من يحق له تعديلها)
+    if (($_POST['action'] ?? '') === 'delete_payment') {
+        try {
+            $pdo->prepare("DELETE FROM payments WHERE id = ?")->execute([$payment_to_edit['id']]);
+            updatePatientPaymentStatuses($edit_patient_id);
+            logActivity($_SESSION['user_id'], 'delete', 'payments', $payment_to_edit['id'],
+                'تم حذف دفعة بمبلغ ' . number_format((float)$payment_to_edit['amount'], 2) . ' ليرة سورية للمريض ' . $payment_to_edit['patient_name']);
+            if (str_contains($payment_back_url, 'patient_profile.php')) {
+                $_SESSION['patient_profile_success'] = 'تم حذف الدفعة';
+                header('Location: ' . $payment_back_url);
+            } else {
+                header('Location: ' . $payment_back_url . '&deleted=1');
+            }
+            exit;
+        } catch (PDOException $e) {
+            $error_message = 'خطأ في حذف الدفعة: ' . $e->getMessage();
+        }
+    } elseif ($_POST) {
         $old_payment_date = $edit_payment_date;
         $edit_payment_date = trim($_POST['payment_date'] ?? '');
         try {
@@ -187,7 +207,7 @@ if ($_POST && $action === 'add_payment') {
         // الإرسال المكرر للنموذج نفسه خلال ثوانٍ لا يسجل الدفعة مرتين
         $stmt = $pdo->prepare("
             SELECT COUNT(*) FROM payments
-            WHERE patient_id = ? AND treatment_id = ? AND amount = ? AND payment_method = ? AND created_by = ?
+            WHERE patient_id = ? AND treatment_id <=> ? AND amount = ? AND payment_method = ? AND created_by = ?
               AND COALESCE(receipt_number, '') = ? AND COALESCE(notes, '') = ?
               AND payment_date BETWEEN TIMESTAMP(?, CURTIME()) - INTERVAL 10 SECOND AND TIMESTAMP(?, CURTIME())
         ");
@@ -447,10 +467,10 @@ try {
 
         <!-- دفعات اليوم -->
         <?php if ($show_day): ?>
-            <?php if (isset($_GET['updated'])): ?>
+            <?php if (isset($_GET['updated']) || isset($_GET['deleted'])): ?>
                 <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-6 fade-in">
                     <i class="fas fa-check-circle ml-1"></i>
-                    تم تعديل الدفعة بنجاح
+                    <?= isset($_GET['deleted']) ? 'تم حذف الدفعة' : 'تم تعديل الدفعة بنجاح' ?>
                 </div>
             <?php endif; ?>
             <section class="edsm-card mb-8 fade-in" id="dayPayments">
@@ -553,9 +573,7 @@ try {
                         <div class="md:col-span-2">
                             <label for="editTreatment" class="edsm-label">العلاج *</label>
                             <select name="treatment_id" id="editTreatment" required class="<?= $field_class ?>">
-                                <?php if (!$payment_to_edit['treatment_id']): ?>
-                                    <option value=""><?= $edit_treatments ? 'اختر العلاج...' : 'لا يوجد علاج مسجل لهذا المريض' ?></option>
-                                <?php endif; ?>
+                                <option value="0" <?= !$payment_to_edit['treatment_id'] ? 'selected' : '' ?>>دفعة على الحساب (دون علاج محدد)</option>
                                 <?php foreach ($edit_treatments as $t): ?>
                                     <option value="<?= $t['id'] ?>" <?= (int)$payment_to_edit['treatment_id'] === (int)$t['id'] ? 'selected' : '' ?>>
                                         <?= htmlspecialchars($t['type_name']) ?> - <?= date('d/m/Y', strtotime($t['treatment_date'])) ?>
@@ -604,7 +622,13 @@ try {
                            class="edsm-btn edsm-btn-ghost edsm-btn-lg">
                             إلغاء
                         </a>
+                        <button type="submit" form="deletePaymentForm" class="edsm-btn edsm-btn-danger edsm-btn-lg" style="margin-inline-start: auto;">
+                            <i class="far fa-trash-alt"></i> حذف الدفعة
+                        </button>
                     </div>
+                </form>
+                <form method="POST" id="deletePaymentForm" onsubmit="return confirm('حذف هذه الدفعة نهائياً؟ سيعود مبلغها إلى المتبقي على المريض ولا يمكن التراجع.')">
+                    <input type="hidden" name="action" value="delete_payment">
                 </form>
             </div>
         <?php endif; ?>

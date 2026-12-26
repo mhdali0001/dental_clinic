@@ -1,0 +1,74 @@
+/* صفحة المالية (admin/financial.php) */
+.fin { color: #1f2937; font-variant-numeric: tabular-nums; }
+.fin-card { margin-bottom: 16px; padding: 18px; background: #fff; border: 1px solid #E2ECF8; border-radius: 16px; box-shadow: 0 4px 16px rgba(11, 94, 215, .07); }
+.fin-card h2 { margin-bottom: 14px; font-size: 1.05rem; font-weight: 800; }
+.fin-card h2 small { font-weight: 400; color: #64748b; }
+.fin-error { margin-bottom: 16px; padding: 12px 16px; border-radius: 12px; background: #FEE2E2; color: #991B1B; font-weight: 700; }
+.fin-empty { text-align: center; color: #64748b; }
+.fin-print-head { display: none; }
+
+.fin-ranges, .fin-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.fin-ranges { margin-bottom: 14px; }
+.fin-ranges a, .fin-tabs a { padding: 7px 16px; border: 1px solid #DCE5F0; border-radius: 999px; background: #fff; color: #334155; font-size: 13.5px; font-weight: 700; }
+.fin-ranges a.on, .fin-tabs a.on { background: #06326B; border-color: #06326B; color: #fff; }
+.fin-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; }
+.fin-filters label { font-size: 13px; font-weight: 700; color: #475569; }
+.fin-filters input, .fin-filters select { display: block; width: 100%; min-height: 42px; margin-top: 4px; padding: 6px 10px; border: 1.5px solid #E2ECF8; border-radius: 10px; background: #fff; }
+.fin-filters button, .fin-pdf { min-height: 42px; padding: 0 18px; border: 0; border-radius: 10px; background: #0B5ED7; color: #fff; font-weight: 700; cursor: pointer; }
+.fin-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+.fin-pdf { background: #B91C1C; }
+
+.fin-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.fin-kpi { padding: 16px; background: #fff; border: 1px solid #E2ECF8; border-radius: 16px; }
+.fin-kpi span { display: block; font-size: 13px; font-weight: 700; color: #64748b; }
+.fin-kpi strong { display: block; margin: 4px 0; font-size: 1.45rem; font-weight: 800; overflow-wrap: anywhere; }
+.fin-kpi small { display: block; font-size: 12px; color: #64748b; }
+.fin-kpi small.up { color: #047857; font-weight: 700; }
+.fin-kpi small.down { color: #B91C1C; font-weight: 700; }
+.fin-kpi.is-main { background: #06326B; border-color: #06326B; color: #fff; }
+.fin-kpi.is-main span, .fin-kpi.is-main small { color: #BDD3F0; }
+.fin-kpi.is-main small.up { color: #6EE7B7; }
+.fin-kpi.is-main small.down { color: #FCA5A5; }
+.fin-kpi.is-due strong { color: #B42318; }
+
+.fin-chart { display: flex; align-items: stretch; gap: 3px; height: 200px; }
+.fin-chart div { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; min-width: 0; text-align: center; }
+.fin-chart i { display: block; min-height: 2px; max-width: 34px; width: 100%; margin: 0 auto; border-radius: 4px 4px 0 0; background: #2a78d6; }
+.fin-chart small { height: 18px; margin-top: 4px; font-size: 10.5px; color: #64748b; white-space: nowrap; direction: ltr; }
+
+.fin-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.fin-meter { margin-bottom: 12px; font-size: 13.5px; }
+.fin-meter div { display: flex; justify-content: space-between; gap: 10px; }
+.fin-meter > i { display: block; height: 8px; margin-top: 4px; border-radius: 4px; background: #EEF3FA; }
+.fin-meter u { display: block; height: 100%; border-radius: 4px; background: #2a78d6; text-decoration: none; }
+
+.fin-table { overflow-x: auto; }
+.fin-table table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.fin-table th { padding: 9px 10px; background: #F5F9FE; color: #64748b; font-size: 12px; text-align: right; white-space: nowrap; }
+.fin-table td { padding: 9px 10px; border-top: 1px solid #E2ECF8; white-space: nowrap; }
+.fin-table tfoot td { border-top: 2px solid #06326B; font-weight: 800; }
+
+@media (max-width: 900px) {
+    .fin-kpis { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .fin-kpi.is-main { grid-column: 1 / -1; }
+    .fin-kpi strong { font-size: 1.15rem; }
+    .fin-pair { grid-template-columns: 1fr; gap: 0; }
+}
+
+/* تصدير PDF عبر الطباعة */
+@media print {
+    @page { size: A4 landscape; margin: 10mm; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .fin { max-width: none; padding: 0; }
+    .fin-print-head { display: block; margin-bottom: 12px; border-bottom: 2px solid #06326B; padding-bottom: 6px; }
+    .fin-print-head h1 { font-size: 18px; font-weight: 800; }
+    .fin-print-head p { font-size: 11px; color: #475569; }
+    .fin-kpis { grid-template-columns: repeat(4, 1fr); }
+    .fin-kpi.is-main { grid-column: auto; }
+    .fin-card, .fin-kpi { box-shadow: none; break-inside: avoid; }
+    .fin-card:has(.fin-table) { break-inside: auto; }
+    .fin-table { overflow: visible; }
+    .fin-table td, .fin-table th { white-space: normal; padding: 5px 6px; }
+    .fin-table thead { display: table-header-group; }
+    .fin-table tfoot { display: table-row-group; }
+}

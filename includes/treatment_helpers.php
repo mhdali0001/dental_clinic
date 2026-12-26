@@ -1,6 +1,19 @@
 <?php
 // أدوات مشتركة لعرض العلاجات (ملف المريض، تفاصيل العلاج)
 
+// لون ثابت لكل نوع علاج في المخطط السني
+const TREATMENT_COLORS = [
+    'examination' => '#64748B', 'cleaning' => '#0891B2', 'filling' => '#2563EB', 'root_canal' => '#DC2626',
+    'crown' => '#B45309', 'extraction' => '#374151', 'implant' => '#15803D', 'orthodontics' => '#7C3AED',
+    'whitening' => '#CA8A04', 'emergency' => '#EA580C', 'dentures' => '#DB2777',
+];
+
+// الأنواع التي يضيفها المدير تأخذ لوناً ثابتاً من رمزها
+function treatmentColor($code) {
+    static $extra = ['#0F766E', '#9333EA', '#BE123C', '#4D7C0F', '#1D4ED8', '#A21CAF'];
+    return TREATMENT_COLORS[$code] ?? $extra[crc32((string)$code) % count($extra)];
+}
+
 // [الحالة، المراحل المنجزة، عدد المراحل]؛ "مكتمل" = أُنهي العلاج ولا توجد مرحلة غير منجزة
 function treatmentState(array $t) {
     $stages = json_decode((string)($t['treatment_stages'] ?? ''), true);
@@ -65,6 +78,79 @@ function deleteTreatmentButton(array $t, $type_name, $class, $label) {
          . '<input type="hidden" name="action" value="delete_treatment">'
          . '<input type="hidden" name="treatment_id" value="' . (int)$t['id'] . '">'
          . '<button type="submit" class="' . $class . '" title="حذف العلاج">' . $label . '</button></form>';
+}
+
+// «إيقاف العلاج» لمريض لم يعد: يخرج من العلاجات غير المكتملة دون حذف سجله، ويمكن استئنافه
+function stopTreatmentButton(array $t, $class, $label, $back) {
+    if (($t['status'] ?? '') === 'completed') {
+        return '';
+    }
+    $action = 'treatments.php';
+    $hidden = '<input type="hidden" name="treatment_id" value="' . (int)$t['id'] . '">'
+            . '<input type="hidden" name="back" value="' . htmlspecialchars($back) . '">';
+    if (($t['status'] ?? '') === 'cancelled') {
+        return '<form method="POST" action="' . $action . '" class="no-print" onsubmit="return confirm(\'استئناف هذا العلاج؟\')">'
+             . '<input type="hidden" name="action" value="resume_treatment">' . $hidden
+             . '<button type="submit" class="' . $class . '" title="استئناف العلاج"><i class="fas fa-rotate-left"></i> استئناف</button></form>';
+    }
+    // نافذة <dialog> تظهر فوق الصفحة، فلا تقصّها البطاقات ولا الجداول
+    return '<span class="stop-box no-print"><button type="button" class="' . $class . '" title="إيقاف العلاج" onclick="this.nextElementSibling.showModal()">' . $label . '</button>'
+         . '<dialog class="stop-dialog" aria-label="إيقاف العلاج"><form method="POST" action="' . $action . '">'
+         . '<input type="hidden" name="action" value="stop_treatment">' . $hidden
+         . '<strong>إيقاف العلاج</strong>'
+         . '<p>المريض لم يعد لإكمال العلاج؟ يبقى في سجله بحالة «موقوف»، ويمكن استئنافه.</p>'
+         . '<label><input type="checkbox" name="write_off" value="1"> إسقاط المبلغ المتبقي (تصبح التكلفة = المدفوع)</label>'
+         . '<div><button type="submit" class="stop-ok">تأكيد الإيقاف</button>'
+         . '<button type="button" class="stop-no" onclick="this.closest(\'dialog\').close()">تراجع</button></div></form></dialog></span>';
+}
+
+// ينفّذ الإيقاف أو الاستئناف ويعيد رقم المريض
+function setTreatmentStopped($treatment_id, $stop, $write_off = false) {
+    $pdo = getDB()->getConnection();
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare("SELECT patient_id, status, cost FROM treatments WHERE id = ? FOR UPDATE");
+        $stmt->execute([$treatment_id]);
+        $t = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$t || $t['status'] === 'completed' || ($t['status'] === 'cancelled') === $stop) {
+            throw new InvalidArgumentException('لا يمكن تغيير حالة هذا العلاج');
+        }
+        $note = $stop ? 'أُوقف العلاج في ' . date('d/m/Y') : 'استُؤنف العلاج في ' . date('d/m/Y');
+        if ($stop && $write_off && $t['cost'] !== null) {
+            $paid = treatmentPaidAmounts($t['patient_id'])[$treatment_id];
+            if ($paid < (float)$t['cost']) {
+                $note .= ' وأُسقط المتبقي (التكلفة السابقة ' . formatSyrianCurrency($t['cost']) . ' ل.س)';
+                $pdo->prepare("UPDATE treatments SET cost = ? WHERE id = ?")->execute([$paid, $treatment_id]);
+            }
+        }
+        $pdo->prepare("UPDATE treatments SET status = ?, completed_at = NULL, completion_notes = TRIM(CONCAT_WS('\n', NULLIF(completion_notes, ''), ?)), updated_at = NOW() WHERE id = ?")
+            ->execute([$stop ? 'cancelled' : 'in_progress', $note, $treatment_id]);
+        if ($stop) {
+            $pdo->prepare("UPDATE follow_ups SET status = 'cancelled' WHERE treatment_id = ? AND status IN ('pending', 'rescheduled')")->execute([$treatment_id]);
+        }
+        updatePatientPaymentStatuses($t['patient_id']);
+        logActivity($_SESSION['user_id'], 'update', 'treatments', $treatment_id, $note);
+        $pdo->commit();
+        return (int)$t['patient_id'];
+    } catch (Exception $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+// الملف الذي تُسجَّل عليه خدمات من لا ملف له (doctor/walkin.php). غير نشط فلا يظهر في قوائم المرضى
+const WALKIN_NAME = 'زيارة عابرة (بدون ملف)';
+const WALKIN_PHONE = '000000';
+
+function walkinPatientId(PDO $pdo) {
+    $stmt = $pdo->prepare("SELECT id FROM patients WHERE name = ? AND phone = ? LIMIT 1");
+    $stmt->execute([WALKIN_NAME, WALKIN_PHONE]);
+    if ($id = $stmt->fetchColumn()) {
+        return (int)$id;
+    }
+    $pdo->prepare("INSERT INTO patients (name, phone, gender, registration_date, status, created_by) VALUES (?, ?, 'male', CURDATE(), 'inactive', ?)")
+        ->execute([WALKIN_NAME, WALKIN_PHONE, $_SESSION['user_id']]);
+    return (int)$pdo->lastInsertId();
 }
 
 // توحيد بيانات المراحل قبل الحفظ؛ تُحفظ المفاتيح بالصيغتين (title و title_ar ...) لتقرأها كل الصفحات

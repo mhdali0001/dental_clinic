@@ -122,6 +122,21 @@
     window.addEventListener('online', state);
     window.addEventListener('offline', state);
 
+    // هل يفتح هذا الجهاز البرنامج دون اتصال؟
+    async function ready() {
+        var box = document.getElementById('ready');
+        var ok = false;
+        if (window.isSecureContext && 'serviceWorker' in navigator && window.caches) {
+            await navigator.serviceWorker.ready;
+            ok = !!(await caches.match(new URL('offline.html', location.href).href));
+        }
+        box.textContent = ok
+            ? '✓ هذا الجهاز جاهز للعمل دون اتصال. للتجربة: فعّل وضع الطيران ثم افتح البرنامج.'
+            : 'هذا الجهاز غير جاهز للعمل دون اتصال: افتح البرنامج عبر رابط يبدأ بـ https وأنت متصل، ثم أعد فتح هذه الصفحة.';
+        box.classList.toggle('warn', !ok);
+    }
+
     state();
+    ready();
     show('patient');
 })();

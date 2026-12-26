@@ -227,6 +227,11 @@ try {
     ?>
 
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div class="no-print" style="text-align: left; margin-bottom: 12px;">
+            <button type="button" onclick="window.print()" title="اختر «حفظ بتنسيق PDF» من نافذة الطباعة"
+                    class="bg-red-600 text-white px-4 py-2 rounded-lg font-bold"><i class="fas fa-file-pdf ml-1"></i> تصدير PDF</button>
+        </div>
+
         <!-- Page Header -->
         <div class="mb-8">
             <h1 class="text-3xl font-bold text-gray-900">التقارير الشاملة</h1>
@@ -249,7 +254,8 @@ try {
         <?php endif; ?>
 
         <!-- Filters -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+        <p class="hidden print:block mb-4">الفترة: <?= htmlspecialchars($date_from) ?> إلى <?= htmlspecialchars($date_to) ?></p>
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6 no-print">
             <h3 class="text-lg font-semibold text-gray-800 mb-4">
                 <i class="fas fa-filter text-blue-600 ml-2"></i>
                 فلترة التقارير

@@ -37,9 +37,15 @@ $appointment_statuses = [
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_note') {
     $content = trim($_POST['note_content'] ?? '');
     $type = isset($note_types[$_POST['note_type'] ?? '']) ? $_POST['note_type'] : 'general';
+    $tooth = trim((string)($_POST['note_tooth'] ?? ''));
     if ($content === '') {
         $_SESSION['patient_profile_error'] = 'يرجى كتابة نص الملاحظة';
+    } elseif ($tooth !== '' && !preg_match('/^([1-4][1-8]|[5-8][1-5])$/', $tooth)) {
+        $_SESSION['patient_profile_error'] = 'رقم السن غير صحيح (ترقيم FDI، مثل 36)';
     } else {
+        if ($tooth !== '') {
+            $content = "السن $tooth: $content";
+        }
         try {
             $stmt = $pdo->prepare("INSERT INTO patient_notes (patient_id, note_content, note_type, created_by) VALUES (?, ?, ?, ?)");
             $stmt->execute([$patient_id, $content, $type, $doctor_id]);
@@ -442,7 +448,7 @@ $currentPage = 'patients';
                                                     <?php if ($t['state'] === 'completed'): ?>
                                                         <span class="edsm-state is-treated">مكتملة</span>
                                                     <?php elseif ($t['state'] === 'cancelled'): ?>
-                                                        <span class="edsm-state is-cancelled">ملغاة</span>
+                                                        <span class="edsm-state is-cancelled">موقوف</span>
                                                     <?php else: ?>
                                                         <span class="edsm-state is-progress">قيد العلاج</span>
                                                         <?php if ($t['stages_total']): ?>
@@ -457,6 +463,7 @@ $currentPage = 'patients';
                                                             <a href="treatment_new.php?complete_id=<?= $t['id'] ?>" class="edsm-icon-action is-green" title="متابعة العلاج"><i class="fas fa-play"></i></a>
                                                         <?php endif; ?>
                                                         <a href="treatment_details.php?id=<?= $t['id'] ?>" class="edsm-icon-action is-blue" title="عرض التفاصيل"><i class="far fa-eye"></i></a>
+                                                        <?= stopTreatmentButton($t, 'edsm-icon-action is-red', '<i class="fas fa-ban"></i>', 'patient') ?>
                                                         <?= deleteTreatmentButton($t, $t['type_name'], 'edsm-icon-action is-red', '<i class="far fa-trash-alt"></i>') ?>
                                                     </div>
                                                 </td>
@@ -520,6 +527,8 @@ $currentPage = 'patients';
                                     <option value="<?= $value ?>"><?= $label ?></option>
                                 <?php endforeach; ?>
                             </select>
+                            <label for="noteTooth" class="edsm-label mt-3">رقم السن (اختياري)</label>
+                            <input type="text" name="note_tooth" id="noteTooth" inputmode="numeric" maxlength="2" dir="ltr" class="edsm-field" style="max-width: 220px;" placeholder="36">
                             <label for="noteContent" class="edsm-label mt-3">الملاحظة</label>
                             <textarea name="note_content" id="noteContent" rows="3" required class="edsm-field" style="height: auto; padding: 10px 12px;" placeholder="اكتب الملاحظة هنا..."></textarea>
                             <div class="flex gap-2 mt-3">
@@ -536,6 +545,9 @@ $currentPage = 'patients';
                                     <article class="edsm-note">
                                         <div class="edsm-note-head">
                                             <span class="edsm-note-type is-treatment"><i class="fas fa-tooth"></i> علاج: <?= htmlspecialchars($t['type_name']) ?></span>
+                                            <?php if ($t['teeth']): ?>
+                                                <span class="edsm-tag edsm-tag-warning note-teeth"><?= count($t['teeth']) === 32 ? 'كل الأسنان' : (count($t['teeth']) > 1 ? 'الأسنان' : 'السن') . ' <span class="edsm-num">' . htmlspecialchars(implode('، ', $t['teeth'])) . '</span>' ?></span>
+                                            <?php endif; ?>
                                             <span>
                                                 <span class="edsm-num"><?= date('d/m/Y', strtotime($t['treatment_date'])) ?></span> · <?= htmlspecialchars(doctorLabel($t['doctor_name'])) ?>
                                                 · <a href="treatment_details.php?id=<?= $t['id'] ?>" class="edsm-link no-print">عرض العلاج</a>
@@ -673,6 +685,14 @@ $currentPage = 'patients';
                             $dentition = $chart_teeth
                                 ? (!$primary_count ? 'perm' : ($primary_count === count($chart_teeth) ? 'prim' : 'mixed'))
                                 : ($age && $age < 6 ? 'prim' : ($age && $age < 13 ? 'mixed' : 'perm'));
+                            // لون السن = نوع آخر علاج عليه؛ ومفتاح بالأنواع الظاهرة
+                            $tooth_colors = $legend = [];
+                            foreach ($teeth as $n => $list) {
+                                usort($list, fn($a, $b) => [$a['treatment_date'], $a['id']] <=> [$b['treatment_date'], $b['id']]);
+                                $last = end($list);
+                                $tooth_colors[$n] = treatmentColor($last['treatment_type']);
+                                $legend[$last['type_name']] = $tooth_colors[$n];
+                            }
                             // تلميح كل سن: علاجاته وحالتها
                             $tooth_tips = [];
                             foreach ($teeth as $n => $list) {
@@ -687,6 +707,7 @@ $currentPage = 'patients';
                             </div>
                             <div id="dentalChart" data-readonly data-dentition="<?= $dentition ?>"
                                  data-teeth="<?= htmlspecialchars(json_encode($chart_teeth)) ?>"
+                                 data-colors="<?= htmlspecialchars(json_encode((object)$tooth_colors)) ?>"
                                  data-progress="<?= htmlspecialchars(json_encode(array_map('intval', array_keys($tooth_state, 'progress')))) ?>"
                                  data-tips="<?= htmlspecialchars(json_encode((object)$tooth_tips, JSON_UNESCAPED_UNICODE)) ?>">
                                 <div class="chart">
@@ -694,8 +715,10 @@ $currentPage = 'patients';
                                 </div>
                             </div>
                             <div class="legend">
+                                <?php foreach ($legend as $type_label => $type_color): ?>
+                                    <span><i class="sw c" style="--c: <?= $type_color ?>"></i><?= htmlspecialchars($type_label) ?></span>
+                                <?php endforeach; ?>
                                 <span><i class="sw p"></i>قيد العلاج</span>
-                                <span><i class="sw s"></i>معالج</span>
                                 <span><i class="sw"></i>لا علاج مسجل</span>
                             </div>
                         </div>

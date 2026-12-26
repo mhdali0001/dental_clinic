@@ -262,83 +262,9 @@ if (!empty($analytics_data['daily_performance'])) {
     <script src="../assets/vendor/tailwind-play.js"></script>
     <link rel="stylesheet" href="../assets/vendor/fontawesome/css/all.min.css">
     <script src="../assets/vendor/chart.js"></script>
-    <style>
-        .analytics-gradient {
-            background: #f7fafc;
-        }
-        .analytics-card {
-            background: rgba(255, 255, 255, 0.95);
-            backdrop-filter: blur(10px);
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            transition: all 0.3s ease;
-        }
-        .analytics-card:hover {
-            transform: translateY(-8px);
-            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
-            background: rgba(255, 255, 255, 1);
-        }
-        .metric-card {
-            background: linear-gradient(135deg, rgba(255,255,255,0.1), rgba(255,255,255,0.05));
-            backdrop-filter: blur(15px);
-            border: 1px solid rgba(255,255,255,0.2);
-            transition: all 0.3s ease;
-        }
-        .metric-card:hover {
-            background: linear-gradient(135deg, rgba(255,255,255,0.2), rgba(255,255,255,0.1));
-            transform: scale(1.05);
-        }
-        .chart-container {
-            position: relative;
-            height: 400px;
-            background: rgba(255, 255, 255, 0.95);
-            backdrop-filter: blur(10px);
-            border-radius: 16px;
-            padding: 20px;
-        }
-        .floating-card {
-            animation: float 6s ease-in-out infinite;
-        }
-        @keyframes float {
-            0%, 100% { transform: translateY(0px); }
-            50% { transform: translateY(-10px); }
-        }
-        .performance-badge {
-            background: linear-gradient(45deg, #ff6b6b, #ffa500);
-            color: white;
-            padding: 4px 12px;
-            border-radius: 20px;
-            font-size: 0.75rem;
-            font-weight: 600;
-            text-shadow: 0 1px 2px rgba(0,0,0,0.2);
-        }
-        .analytics-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 2rem;
-        }
-        .fade-slide-in {
-            animation: fadeSlideIn 0.8s ease-out;
-        }
-        @keyframes fadeSlideIn {
-            from {
-                opacity: 0;
-                transform: translateY(30px) scale(0.95);
-            }
-            to {
-                opacity: 1;
-                transform: translateY(0) scale(1);
-            }
-        }
-        .pulse-glow {
-            animation: pulseGlow 2s infinite;
-        }
-        @keyframes pulseGlow {
-            0%, 100% { box-shadow: 0 0 20px rgba(102, 126, 234, 0.3); }
-            50% { box-shadow: 0 0 40px rgba(102, 126, 234, 0.6); }
-        }
-    </style>
+    <link rel="stylesheet" href="../assets/css/admin-analytics.css?v=<?= filemtime(__DIR__ . '/../assets/css/admin-analytics.css') ?>">
 </head>
-<body class="analytics-gradient min-h-screen">
+<body class="bg-gray-50">
     <?php
     $pageTitle = 'تحليلات الأداء المتقدمة';
     $pageIcon = 'fas fa-chart-line';
@@ -346,725 +272,214 @@ if (!empty($analytics_data['daily_performance'])) {
     include 'includes/admin_header.php';
     ?>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <!-- Enhanced Page Header -->
-        <div class="text-center mb-12 fade-slide-in">
-            <div class="inline-block p-4 bg-blue-500 rounded-full mb-4 pulse-glow">
-                <i class="fas fa-chart-line text-4xl text-white"></i>
-            </div>
-            <h1 class="text-4xl font-bold text-black mb-2 drop-shadow-lg">تحليلات الأداء المتقدمة</h1>
-            <p class="text-black text-lg">رؤى عميقة وتحليل شامل لأداء العيادة والأطباء</p>
-        </div>
-
-        <!-- رسائل النجاح والخطأ -->
-        <?php if ($success_message): ?>
-            <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-6 fade-in">
-                <i class="fas fa-check-circle ml-2"></i>
-                <?= htmlspecialchars($success_message) ?>
-            </div>
-        <?php endif; ?>
-
+    <main class="an max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <?php if ($error_message): ?>
-            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6 fade-in">
-                <i class="fas fa-exclamation-triangle ml-2"></i>
-                <?= htmlspecialchars($error_message) ?>
-            </div>
+            <p class="an-error" role="alert"><?= htmlspecialchars($error_message) ?></p>
         <?php endif; ?>
 
-        <!-- Filters -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-            <h3 class="text-lg font-semibold text-gray-800 mb-4">
-                <i class="fas fa-filter text-blue-600 ml-2"></i>
-                فلترة التحليلات
-            </h3>
-
-            <form method="GET" class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div>
-                    <label class="block text-gray-700 font-medium mb-2">من تاريخ</label>
-                    <input type="date" name="date_from" value="<?= htmlspecialchars($date_from) ?>"
-                           class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                </div>
-
-                <div>
-                    <label class="block text-gray-700 font-medium mb-2">إلى تاريخ</label>
-                    <input type="date" name="date_to" value="<?= htmlspecialchars($date_to) ?>"
-                           class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                </div>
-
-                <div>
-                    <label class="block text-gray-700 font-medium mb-2">الطبيب</label>
-                    <select name="doctor_id" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                        <option value="all" <?= $doctor_id === 'all' ? 'selected' : '' ?>>جميع الأطباء</option>
+        <section class="an-card">
+            <h2><i class="fas fa-filter"></i> فلترة التحليلات</h2>
+            <form method="GET" class="an-filters">
+                <label>من تاريخ
+                    <input type="date" name="date_from" value="<?= htmlspecialchars($date_from) ?>">
+                </label>
+                <label>إلى تاريخ
+                    <input type="date" name="date_to" value="<?= htmlspecialchars($date_to) ?>">
+                </label>
+                <label>الطبيب
+                    <select name="doctor_id">
+                        <option value="all">جميع الأطباء</option>
                         <?php foreach ($doctors as $doctor): ?>
-                            <option value="<?= $doctor['id'] ?>" <?= $doctor_id == $doctor['id'] ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($doctor['full_name']) ?>
-                            </option>
+                            <option value="<?= $doctor['id'] ?>" <?= $doctor_id == $doctor['id'] ? 'selected' : '' ?>><?= htmlspecialchars($doctor['full_name']) ?></option>
                         <?php endforeach; ?>
                     </select>
-                </div>
-
-                <div class="flex items-end">
-                    <button type="submit" class="w-full bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg">
-                        <i class="fas fa-chart-line ml-1"></i>
-                        تحليل البيانات
-                    </button>
-                </div>
+                </label>
+                <button type="submit"><i class="fas fa-chart-line"></i> تحليل البيانات</button>
             </form>
-        </div>
+        </section>
 
-        <!-- Performance Overview -->
         <?php if (!empty($analytics_data['performance'])): ?>
-            <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 mb-8">
+            <div class="an-doctors">
                 <?php foreach ($analytics_data['performance'] as $doctor): ?>
-                    <div class="performance-card bg-white rounded-lg shadow-lg p-6 border-r-4 border-blue-500">
-                        <div class="flex items-center mb-4">
-                            <div class="w-12 h-12 bg-blue-500 rounded-full flex items-center justify-center">
-                                <i class="fas fa-user-md text-white text-lg"></i>
+                    <article class="an-card">
+                        <header class="an-person">
+                            <span class="an-icon"><i class="fas fa-user-md"></i></span>
+                            <div>
+                                <h3><?= htmlspecialchars($doctor['full_name']) ?></h3>
+                                <p dir="ltr">@<?= htmlspecialchars($doctor['username']) ?></p>
                             </div>
-                            <div class="mr-4">
-                                <h3 class="text-lg font-semibold text-gray-900"><?= htmlspecialchars($doctor['full_name']) ?></h3>
-                                <p class="text-sm text-gray-500">@<?= htmlspecialchars($doctor['username']) ?></p>
-                            </div>
-                        </div>
-
-                        <div class="space-y-3">
-                            <div class="flex justify-between items-center">
-                                <span class="text-sm text-gray-600">المرضى</span>
-                                <span class="text-lg font-bold text-blue-600"><?= $doctor['unique_patients'] ?></span>
-                            </div>
-                            <div class="flex justify-between items-center">
-                                <span class="text-sm text-gray-600">العلاجات</span>
-                                <span class="text-lg font-bold text-green-600"><?= $doctor['total_treatments'] ?></span>
-                            </div>
-                            <div class="flex justify-between items-center">
-                                <span class="text-sm text-gray-600">المواعيد</span>
-                                <span class="text-lg font-bold text-purple-600"><?= $doctor['total_appointments'] ?></span>
-                            </div>
-                            <div class="flex justify-between items-center">
-                                <span class="text-sm text-gray-600">قيمة العلاجات</span>
-                                <span class="text-lg font-bold text-yellow-600"><?= number_format($doctor['total_revenue']) ?> ل.س</span>
-                            </div>
-                            <div class="flex justify-between items-center">
-                                <span class="text-sm text-gray-600">معدل الإنجاز</span>
-                                <span class="text-lg font-bold text-green-600"><?= number_format($doctor['completion_rate'] ?? 0, 1) ?>%</span>
-                            </div>
-                        </div>
-
-                        <!-- Progress bars -->
-                        <div class="mt-4">
-                            <div class="flex justify-between text-xs text-gray-600 mb-1">
-                                <span>معدل الإنجاز</span>
-                                <span><?= number_format($doctor['completion_rate'] ?? 0, 1) ?>%</span>
-                            </div>
-                            <div class="w-full bg-gray-200 rounded-full h-2">
-                                <div class="bg-green-500 h-2 rounded-full" style="width: <?= min($doctor['completion_rate'] ?? 0, 100) ?>%"></div>
-                            </div>
-                        </div>
-                    </div>
+                        </header>
+                        <dl class="an-stats">
+                            <div><dt>المرضى</dt> <dd><?= $doctor['unique_patients'] ?></dd></div>
+                            <div><dt>العلاجات</dt> <dd><?= $doctor['total_treatments'] ?></dd></div>
+                            <div><dt>المواعيد</dt> <dd><?= $doctor['total_appointments'] ?></dd></div>
+                            <div class="is-wide"><dt>قيمة العلاجات</dt> <dd><?= number_format($doctor['total_revenue']) ?> ل.س</dd></div>
+                            <div class="is-wide"><dt>معدل الإنجاز</dt> <dd><?= number_format($doctor['completion_rate'] ?? 0, 1) ?>%</dd></div>
+                        </dl>
+                        <span class="an-bar is-good"><i style="width: <?= min($doctor['completion_rate'] ?? 0, 100) ?>%"></i></span>
+                    </article>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
 
-        <!-- Charts Section -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-            <!-- Daily Performance Chart -->
-            <div class="bg-white rounded-lg shadow-lg p-6">
-                <h3 class="text-lg font-semibold text-gray-800 mb-4">
-                    <i class="fas fa-chart-line text-blue-600 ml-2"></i>
-                    الأداء اليومي
-                </h3>
-                <div class="chart-container">
-                    <canvas id="dailyPerformanceChart"></canvas>
-                </div>
-            </div>
-
-            <!-- Treatment Types Distribution -->
-            <div class="bg-white rounded-lg shadow-lg p-6">
-                <h3 class="text-lg font-semibold text-gray-800 mb-4">
-                    <i class="fas fa-chart-pie text-green-600 ml-2"></i>
-                    توزيع أنواع العلاجات
-                </h3>
-                <div class="chart-container">
-                    <canvas id="treatmentTypesChart"></canvas>
-                </div>
-            </div>
+        <div class="an-pair">
+            <section class="an-card">
+                <h2><i class="fas fa-chart-line"></i> الأداء اليومي</h2>
+                <div class="an-chart"><canvas id="dailyPerformanceChart"></canvas></div>
+            </section>
+            <section class="an-card">
+                <h2><i class="fas fa-chart-pie"></i> توزيع أنواع العلاجات</h2>
+                <div class="an-chart"><canvas id="treatmentTypesChart"></canvas></div>
+            </section>
         </div>
 
-        <!-- Enhanced Analysis Tables -->
-        <div class="mb-8">
-            <div class="flex items-center mb-6">
-                <div class="p-3 bg-gradient-to-r from-purple-500 to-indigo-500 rounded-full pulse-glow">
-                    <i class="fas fa-table text-white text-xl"></i>
+        <div class="an-pair">
+            <section class="an-card">
+                <div class="an-head">
+                    <h2><i class="fas fa-credit-card"></i> تحليل معدلات الدفع</h2>
+                    <a href="<?= $export_url('payment') ?>" class="an-btn"><i class="fas fa-download"></i> تصدير</a>
                 </div>
-                <div class="mr-4">
-                    <h2 class="text-2xl font-bold text-black">التحليلات التفصيلية</h2>
-                    <p class="text-black">جداول شاملة للمعايير المختلفة</p>
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                <!-- Enhanced Payment Analysis -->
-                <div class="analytics-card rounded-2xl p-6 floating-card">
-                    <div class="flex items-center justify-between mb-6">
-                        <div class="flex items-center">
-                            <div class="p-2 bg-purple-500 rounded-lg">
-                                <i class="fas fa-credit-card text-white"></i>
-                            </div>
-                            <div class="mr-3">
-                                <h3 class="text-lg font-bold text-gray-800">تحليل معدلات الدفع</h3>
-                                <p class="text-sm text-gray-600">حالة المدفوعات لكل طبيب</p>
-                            </div>
-                        </div>
-                        <a href="<?= $export_url('payment') ?>" class="px-3 py-1 bg-purple-100 text-purple-600 rounded-lg text-xs hover:bg-purple-200 transition-colors">
-                            <i class="fas fa-download ml-1"></i>تصدير
-                        </a>
-                    </div>
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full table-auto">
-                            <thead>
-                                <tr class="bg-gradient-to-r from-gray-50 to-gray-100">
-                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">الطبيب</th>
-                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">مدفوع</th>
-                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">جزئي</th>
-                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">غير مدفوع</th>
-                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">المعدل</th>
+                <div class="an-table overflow-x-auto">
+                    <table>
+                        <thead>
+                            <tr><th>الطبيب</th><th>مدفوع</th><th>جزئي</th><th>غير مدفوع</th><th>المعدل</th></tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($analytics_data['payment_analysis'] ?? [] as $payment): ?>
+                                <tr>
+                                    <td><b><?= htmlspecialchars($payment['doctor_name']) ?></b></td>
+                                    <td><span class="an-pill is-good"><?= $payment['paid_treatments'] ?></span></td>
+                                    <td><span class="an-pill is-warn"><?= $payment['partial_treatments'] ?></span></td>
+                                    <td><span class="an-pill is-bad"><?= $payment['unpaid_treatments'] ?></span></td>
+                                    <td>
+                                        <div class="an-rate">
+                                            <span class="an-bar"><i style="width: <?= (float)$payment['payment_rate'] ?>%"></i></span>
+                                            <b><?= number_format($payment['payment_rate'], 1) ?>%</b>
+                                        </div>
+                                    </td>
                                 </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-100">
-                                <?php foreach ($analytics_data['payment_analysis'] ?? [] as $index => $payment): ?>
-                                    <tr class="hover:bg-gray-50 transition-colors" style="animation-delay: <?= $index * 0.05 ?>s">
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <div class="flex items-center">
-                                                <div class="w-8 h-8 bg-purple-100 rounded-full flex items-center justify-center mr-2">
-                                                    <i class="fas fa-user-md text-purple-600 text-xs"></i>
-                                                </div>
-                                                <span class="text-sm font-medium text-gray-900"><?= htmlspecialchars($payment['doctor_name']) ?></span>
-                                            </div>
-                                        </td>
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                                                <i class="fas fa-check-circle mr-1"></i><?= $payment['paid_treatments'] ?>
-                                            </span>
-                                        </td>
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
-                                                <i class="fas fa-clock mr-1"></i><?= $payment['partial_treatments'] ?>
-                                            </span>
-                                        </td>
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">
-                                                <i class="fas fa-times-circle mr-1"></i><?= $payment['unpaid_treatments'] ?>
-                                            </span>
-                                        </td>
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <div class="flex items-center">
-                                                <div class="w-16 bg-gray-200 rounded-full h-2 mr-2">
-                                                    <div class="bg-blue-600 h-2 rounded-full" style="width: <?= $payment['payment_rate'] ?>%"></div>
-                                                </div>
-                                                <span class="text-sm font-bold text-blue-600"><?= number_format($payment['payment_rate'], 1) ?>%</span>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
                 </div>
+                <?php if (empty($analytics_data['payment_analysis'])): ?><p class="an-empty">لا توجد علاجات في هذه الفترة.</p><?php endif; ?>
+            </section>
 
-                <!-- Enhanced Appointment Analysis -->
-                <div class="analytics-card rounded-2xl p-6 floating-card">
-                    <div class="flex items-center justify-between mb-6">
-                        <div class="flex items-center">
-                            <div class="p-2 bg-orange-500 rounded-lg">
-                                <i class="fas fa-calendar-check text-white"></i>
-                            </div>
-                            <div class="mr-3">
-                                <h3 class="text-lg font-bold text-gray-800">تحليل المواعيد</h3>
-                                <p class="text-sm text-gray-600">إحصائيات المواعيد والحضور</p>
-                            </div>
-                        </div>
-                        <a href="<?= $export_url('appointment') ?>" class="px-3 py-1 bg-orange-100 text-orange-600 rounded-lg text-xs hover:bg-orange-200 transition-colors">
-                            <i class="fas fa-download ml-1"></i>تصدير
-                        </a>
-                    </div>
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full table-auto">
-                            <thead>
-                                <tr class="bg-gradient-to-r from-gray-50 to-gray-100">
-                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">الطبيب</th>
-                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">مكتمل</th>
-                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">ملغي</th>
-                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">لم يحضر</th>
-                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">معدل الإنجاز</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-100">
-                                <?php foreach ($analytics_data['appointment_analysis'] ?? [] as $index => $appointment): ?>
-                                    <tr class="hover:bg-gray-50 transition-colors" style="animation-delay: <?= $index * 0.05 ?>s">
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <div class="flex items-center">
-                                                <div class="w-8 h-8 bg-orange-100 rounded-full flex items-center justify-center mr-2">
-                                                    <i class="fas fa-user-md text-orange-600 text-xs"></i>
-                                                </div>
-                                                <span class="text-sm font-medium text-gray-900"><?= htmlspecialchars($appointment['doctor_name']) ?></span>
-                                            </div>
-                                        </td>
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                                                <i class="fas fa-check mr-1"></i><?= $appointment['completed'] ?>
-                                            </span>
-                                        </td>
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">
-                                                <i class="fas fa-ban mr-1"></i><?= $appointment['cancelled'] ?>
-                                            </span>
-                                        </td>
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
-                                                <i class="fas fa-user-slash mr-1"></i><?= $appointment['no_show'] ?? 0 ?>
-                                            </span>
-                                        </td>
-                                        <td class="px-4 py-4 whitespace-nowrap">
-                                            <div class="flex items-center">
-                                                <div class="w-16 bg-gray-200 rounded-full h-2 mr-2">
-                                                    <div class="bg-green-600 h-2 rounded-full" style="width: <?= $appointment['completion_rate'] ?? 0 ?>%"></div>
-                                                </div>
-                                                <span class="text-sm font-bold text-green-600"><?= number_format($appointment['completion_rate'] ?? 0, 1) ?>%</span>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
+            <section class="an-card">
+                <div class="an-head">
+                    <h2><i class="fas fa-calendar-check"></i> تحليل المواعيد</h2>
+                    <a href="<?= $export_url('appointment') ?>" class="an-btn"><i class="fas fa-download"></i> تصدير</a>
                 </div>
-            </div>
+                <div class="an-table overflow-x-auto">
+                    <table>
+                        <thead>
+                            <tr><th>الطبيب</th><th>مكتمل</th><th>ملغي</th><th>لم يحضر</th><th>معدل الإنجاز</th></tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($analytics_data['appointment_analysis'] ?? [] as $appointment): ?>
+                                <tr>
+                                    <td><b><?= htmlspecialchars($appointment['doctor_name']) ?></b></td>
+                                    <td><span class="an-pill is-good"><?= $appointment['completed'] ?></span></td>
+                                    <td><span class="an-pill is-bad"><?= $appointment['cancelled'] ?></span></td>
+                                    <td><span class="an-pill"><?= $appointment['no_show'] ?? 0 ?></span></td>
+                                    <td>
+                                        <div class="an-rate">
+                                            <span class="an-bar is-good"><i style="width: <?= (float)($appointment['completion_rate'] ?? 0) ?>%"></i></span>
+                                            <b><?= number_format($appointment['completion_rate'] ?? 0, 1) ?>%</b>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <?php if (empty($analytics_data['appointment_analysis'])): ?><p class="an-empty">لا توجد مواعيد في هذه الفترة.</p><?php endif; ?>
+            </section>
         </div>
 
-        <!-- Enhanced Treatment Types Analysis -->
-        <div class="analytics-card rounded-2xl p-6 floating-card">
-            <div class="flex items-center justify-between mb-6">
-                <div class="flex items-center">
-                    <div class="p-3 bg-gradient-to-r from-teal-500 to-cyan-500 rounded-full">
-                        <i class="fas fa-medical-kit text-white text-xl"></i>
-                    </div>
-                    <div class="mr-4">
-                        <h2 class="text-2xl font-bold text-gray-800">تحليل أنواع العلاجات</h2>
-                        <p class="text-gray-600">تفصيل شامل للعلاجات المختلفة وأدائها</p>
-                    </div>
-                </div>
-                <div class="flex space-x-2">
-                    <button onclick="sortTable('treatment', 'count')" class="px-3 py-1 bg-teal-100 text-teal-600 rounded-lg text-xs hover:bg-teal-200 transition-colors">
-                        <i class="fas fa-sort-amount-down ml-1"></i>ترتيب بالعدد
-                    </button>
-                    <a href="<?= $export_url('treatment') ?>" class="px-3 py-1 bg-teal-100 text-teal-600 rounded-lg text-xs hover:bg-teal-200 transition-colors">
-                        <i class="fas fa-download ml-1"></i>تصدير
-                    </a>
-                </div>
+        <section class="an-card">
+            <div class="an-head">
+                <h2><i class="fas fa-tooth"></i> تحليل أنواع العلاجات</h2>
+                <a href="<?= $export_url('treatment') ?>" class="an-btn"><i class="fas fa-download"></i> تصدير</a>
             </div>
-            <div class="overflow-x-auto">
-                <table class="min-w-full table-auto" id="treatmentTable">
+            <div class="an-table overflow-x-auto">
+                <table id="treatmentTable">
                     <thead>
-                        <tr class="bg-gradient-to-r from-teal-50 to-cyan-50">
-                            <th class="px-4 py-4 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">نوع العلاج</th>
-                            <th class="px-4 py-4 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">الطبيب</th>
-                            <th class="px-4 py-4 text-right text-xs font-bold text-gray-700 uppercase tracking-wider cursor-pointer hover:bg-teal-100" onclick="sortTable('treatment', 'count')">
-                                العدد <i class="fas fa-sort ml-1"></i>
-                            </th>
-                            <th class="px-4 py-4 text-right text-xs font-bold text-gray-700 uppercase tracking-wider cursor-pointer hover:bg-teal-100" onclick="sortTable('treatment', 'total')">
-                                إجمالي التكلفة <i class="fas fa-sort ml-1"></i>
-                            </th>
-                            <th class="px-4 py-4 text-right text-xs font-bold text-gray-700 uppercase tracking-wider cursor-pointer hover:bg-teal-100" onclick="sortTable('treatment', 'avg')">
-                                متوسط التكلفة <i class="fas fa-sort ml-1"></i>
-                            </th>
+                        <tr>
+                            <th>نوع العلاج</th>
+                            <th>الطبيب</th>
+                            <th><button type="button" data-sort="2">العدد <i class="fas fa-sort"></i></button></th>
+                            <th><button type="button" data-sort="3">إجمالي التكلفة (ل.س) <i class="fas fa-sort"></i></button></th>
+                            <th><button type="button" data-sort="4">متوسط التكلفة (ل.س) <i class="fas fa-sort"></i></button></th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-gray-100">
-                        <?php foreach ($analytics_data['treatment_types'] ?? [] as $index => $treatment): ?>
-                            <tr class="hover:bg-gradient-to-r hover:from-teal-50 hover:to-cyan-50 transition-all duration-300" style="animation-delay: <?= $index * 0.05 ?>s">
-                                <td class="px-4 py-4 whitespace-nowrap">
-                                    <div class="flex items-center">
-                                        <div class="w-10 h-10 bg-gradient-to-br from-teal-400 to-cyan-500 rounded-xl flex items-center justify-center mr-3">
-                                            <i class="fas fa-tooth text-white"></i>
-                                        </div>
-                                        <div>
-                                            <div class="text-sm font-bold text-gray-900"><?= htmlspecialchars($treatment['treatment_type']) ?></div>
-                                            <div class="text-xs text-gray-500">علاج متخصص</div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="px-4 py-4 whitespace-nowrap">
-                                    <div class="flex items-center">
-                                        <div class="w-8 h-8 bg-teal-100 rounded-full flex items-center justify-center mr-2">
-                                            <i class="fas fa-user-md text-teal-600 text-xs"></i>
-                                        </div>
-                                        <span class="text-sm font-medium text-gray-900"><?= htmlspecialchars($treatment['doctor_name']) ?></span>
-                                    </div>
-                                </td>
-                                <td class="px-4 py-4 whitespace-nowrap text-center">
-                                    <span class="inline-flex items-center justify-center w-12 h-12 bg-blue-100 text-blue-800 rounded-full font-bold text-lg">
-                                        <?= $treatment['count'] ?>
-                                    </span>
-                                </td>
-                                <td class="px-4 py-4 whitespace-nowrap text-center">
-                                    <div class="text-lg font-bold text-green-600"><?= number_format($treatment['total_cost']) ?></div>
-                                    <div class="text-xs text-gray-500">ليرة سورية</div>
-                                </td>
-                                <td class="px-4 py-4 whitespace-nowrap text-center">
-                                    <div class="text-lg font-bold text-purple-600"><?= number_format($treatment['avg_cost']) ?></div>
-                                    <div class="text-xs text-gray-500">متوسط التكلفة</div>
-                                </td>
+                    <tbody>
+                        <?php foreach ($analytics_data['treatment_types'] ?? [] as $treatment): ?>
+                            <tr>
+                                <td><b><?= htmlspecialchars($treatment['treatment_type']) ?></b></td>
+                                <td><?= htmlspecialchars($treatment['doctor_name']) ?></td>
+                                <td data-value="<?= (int)$treatment['count'] ?>"><?= (int)$treatment['count'] ?></td>
+                                <td data-value="<?= (float)$treatment['total_cost'] ?>"><?= number_format($treatment['total_cost']) ?></td>
+                                <td data-value="<?= (float)$treatment['avg_cost'] ?>"><?= number_format($treatment['avg_cost']) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
                 </table>
             </div>
-        </div>
-    </div>
+            <?php if (empty($analytics_data['treatment_types'])): ?><p class="an-empty">لا توجد علاجات في هذه الفترة.</p><?php endif; ?>
+        </section>
+    </main>
 
+    <?php
+    // الرسم الدائري: شريحة واحدة لكل نوع (الجدول يفصل النوع حسب الطبيب)
+    $type_totals = [];
+    foreach ($analytics_data['treatment_types'] ?? [] as $t) {
+        $type_totals[$t['treatment_type']] = ($type_totals[$t['treatment_type']] ?? 0) + (int)$t['count'];
+    }
+    arsort($type_totals);
+    $daily_sum = fn($key) => array_map(fn($date) => array_sum(array_column($analytics_data['daily_performance'][$date] ?? [], $key)), $chart_data['dates']);
+    ?>
     <script>
-        // Chart variables
-        let dailyChart, treatmentChart, revenueChart;
-        let currentChartTypes = {
-            daily: 'line',
-            treatment: 'doughnut'
-        };
+        const chartData = <?= json_encode([
+            'dates' => array_map(fn($date) => date('m/d', strtotime($date)), $chart_data['dates']),
+            'treatments' => $daily_sum('treatments'),
+            'appointments' => $daily_sum('appointments'),
+            'types' => array_map('strval', array_keys($type_totals)),
+            'counts' => array_values($type_totals),
+        ], JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
 
-        // Chart data
-        const chartData = {
-            dates: <?= json_encode(array_map(function($date) { return date('m/d', strtotime($date)); }, $chart_data['dates'])) ?>,
-            treatments: <?= json_encode(array_map(function($date) use ($analytics_data) {
-                return array_sum(array_column($analytics_data['daily_performance'][$date] ?? [], 'treatments'));
-            }, $chart_data['dates'])) ?>,
-            appointments: <?= json_encode(array_map(function($date) use ($analytics_data) {
-                return array_sum(array_column($analytics_data['daily_performance'][$date] ?? [], 'appointments'));
-            }, $chart_data['dates'])) ?>,
-            revenue: <?= json_encode(array_map(function($date) use ($analytics_data) {
-                return array_sum(array_column($analytics_data['daily_performance'][$date] ?? [], 'revenue'));
-            }, $chart_data['dates'])) ?>,
-            treatmentTypes: <?= json_encode(array_column($analytics_data['treatment_types'] ?? [], 'treatment_type')) ?>,
-            treatmentCounts: <?= json_encode(array_column($analytics_data['treatment_types'] ?? [], 'count')) ?>
-        };
+        Chart.defaults.font.family = 'Almarai, sans-serif';
+        Chart.defaults.font.size = 12;
+        const legend = position => ({ position, rtl: true, textDirection: 'rtl', labels: { boxWidth: 10, boxHeight: 10, padding: 16 } });
+        const line = (label, data, color) => ({ label, data, borderColor: color, backgroundColor: color + '1a', fill: true, borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, cubicInterpolationMode: 'monotone' });
 
-        // Initialize Charts
-        function initializeCharts() {
-            // Daily Performance Chart
-            const dailyCtx = document.getElementById('dailyPerformanceChart').getContext('2d');
-            dailyChart = new Chart(dailyCtx, {
-                type: 'line',
-                data: {
-                    labels: chartData.dates,
-                    datasets: [
-                        {
-                            label: 'العلاجات',
-                            data: chartData.treatments,
-                            borderColor: 'rgb(59, 130, 246)',
-                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
-                            tension: 0.4,
-                            fill: true,
-                            pointBackgroundColor: 'rgb(59, 130, 246)',
-                            pointBorderColor: '#fff',
-                            pointBorderWidth: 2,
-                            pointRadius: 6,
-                            pointHoverRadius: 8
-                        },
-                        {
-                            label: 'المواعيد',
-                            data: chartData.appointments,
-                            borderColor: 'rgb(16, 185, 129)',
-                            backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                            tension: 0.4,
-                            fill: true,
-                            pointBackgroundColor: 'rgb(16, 185, 129)',
-                            pointBorderColor: '#fff',
-                            pointBorderWidth: 2,
-                            pointRadius: 6,
-                            pointHoverRadius: 8
-                        }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: {
-                        duration: 1500,
-                        easing: 'easeInOutQuart'
-                    },
-                    interaction: {
-                        intersect: false,
-                        mode: 'index'
-                    },
-                    plugins: {
-                        legend: {
-                            position: 'top',
-                            labels: {
-                                usePointStyle: true,
-                                padding: 20,
-                                font: {
-                                    size: 12,
-                                    weight: 'bold'
-                                }
-                            }
-                        },
-                        tooltip: {
-                            backgroundColor: 'rgba(0, 0, 0, 0.8)',
-                            titleColor: 'white',
-                            bodyColor: 'white',
-                            borderColor: 'rgba(255, 255, 255, 0.1)',
-                            borderWidth: 1,
-                            cornerRadius: 8,
-                            displayColors: true
-                        }
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            grid: {
-                                color: 'rgba(0, 0, 0, 0.05)'
-                            },
-                            ticks: {
-                                font: {
-                                    size: 11
-                                }
-                            }
-                        },
-                        x: {
-                            grid: {
-                                color: 'rgba(0, 0, 0, 0.05)'
-                            },
-                            ticks: {
-                                font: {
-                                    size: 11
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-
-            // Treatment Types Chart
-            const treatmentCtx = document.getElementById('treatmentTypesChart').getContext('2d');
-            treatmentChart = new Chart(treatmentCtx, {
-                type: 'doughnut',
-                data: {
-                    labels: chartData.treatmentTypes,
-                    datasets: [{
-                        data: chartData.treatmentCounts,
-                        backgroundColor: [
-                            '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6',
-                            '#06b6d4', '#84cc16', '#f97316', '#ec4899', '#6b7280'
-                        ],
-                        borderWidth: 3,
-                        borderColor: '#fff',
-                        hoverBorderWidth: 5,
-                        hoverOffset: 10
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: {
-                        duration: 2000,
-                        easing: 'easeInOutQuart'
-                    },
-                    plugins: {
-                        legend: {
-                            position: 'bottom',
-                            labels: {
-                                usePointStyle: true,
-                                padding: 15,
-                                font: {
-                                    size: 11
-                                }
-                            }
-                        },
-                        tooltip: {
-                            backgroundColor: 'rgba(0, 0, 0, 0.8)',
-                            titleColor: 'white',
-                            bodyColor: 'white',
-                            borderColor: 'rgba(255, 255, 255, 0.1)',
-                            borderWidth: 1,
-                            cornerRadius: 8,
-                            callbacks: {
-                                label: function(context) {
-                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
-                                    const percentage = ((context.parsed / total) * 100).toFixed(1);
-                                    return `${context.label}: ${context.parsed} (${percentage}%)`;
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-
-            // Revenue Chart (only when the page has its canvas)
-            const revenueCanvas = document.getElementById('revenueChart');
-            if (revenueCanvas) revenueChart = new Chart(revenueCanvas.getContext('2d'), {
-                type: 'bar',
-                data: {
-                    labels: chartData.dates,
-                    datasets: [{
-                        label: 'قيمة العلاجات اليومية',
-                        data: chartData.revenue,
-                        backgroundColor: 'rgba(245, 158, 11, 0.8)',
-                        borderColor: 'rgb(245, 158, 11)',
-                        borderWidth: 2,
-                        borderRadius: 8,
-                        borderSkipped: false
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: {
-                        duration: 1500,
-                        easing: 'easeInOutQuart'
-                    },
-                    plugins: {
-                        legend: {
-                            display: false
-                        },
-                        tooltip: {
-                            backgroundColor: 'rgba(0, 0, 0, 0.8)',
-                            titleColor: 'white',
-                            bodyColor: 'white',
-                            borderColor: 'rgba(255, 255, 255, 0.1)',
-                            borderWidth: 1,
-                            cornerRadius: 8,
-                            callbacks: {
-                                label: function(context) {
-                                    return `قيمة العلاجات: ${context.parsed.y.toLocaleString()} ل.س`;
-                                }
-                            }
-                        }
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            grid: {
-                                color: 'rgba(0, 0, 0, 0.05)'
-                            },
-                            ticks: {
-                                callback: function(value) {
-                                    return value.toLocaleString() + ' ل.س';
-                                },
-                                font: {
-                                    size: 11
-                                }
-                            }
-                        },
-                        x: {
-                            grid: {
-                                display: false
-                            },
-                            ticks: {
-                                font: {
-                                    size: 11
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-        }
-
-        // Interactive Functions
-        function changeChartType(chartId, newType) {
-            const chartMap = {
-                'dailyPerformanceChart': 'daily',
-                'treatmentTypesChart': 'treatment'
-            };
-
-            const chartKey = chartMap[chartId];
-            currentChartTypes[chartKey] = newType;
-
-            // Update button states
-            document.querySelectorAll(`[data-chart="${chartKey}"]`).forEach(btn => {
-                btn.classList.remove('bg-blue-100', 'text-blue-600', 'bg-green-100', 'text-green-600');
-                btn.classList.add('bg-gray-100', 'text-gray-600');
-            });
-
-            document.querySelector(`[data-chart="${chartKey}"][data-type="${newType}"]`).classList.remove('bg-gray-100', 'text-gray-600');
-
-            if (chartKey === 'daily') {
-                document.querySelector(`[data-chart="${chartKey}"][data-type="${newType}"]`).classList.add('bg-blue-100', 'text-blue-600');
-                dailyChart.config.type = newType;
-                dailyChart.update('active');
-            } else if (chartKey === 'treatment') {
-                document.querySelector(`[data-chart="${chartKey}"][data-type="${newType}"]`).classList.add('bg-green-100', 'text-green-600');
-                treatmentChart.config.type = newType;
-                treatmentChart.update('active');
+        new Chart(document.getElementById('dailyPerformanceChart'), {
+            type: 'line',
+            data: { labels: chartData.dates, datasets: [line('العلاجات', chartData.treatments, '#2a78d6'), line('المواعيد', chartData.appointments, '#0f9f8f')] },
+            options: {
+                maintainAspectRatio: false,
+                interaction: { intersect: false, mode: 'index' },
+                plugins: { legend: legend('top'), tooltip: { rtl: true, textDirection: 'rtl' } },
+                scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 10, maxRotation: 0 } } }
             }
-        }
-
-        function toggleView(viewType) {
-            const gridBtn = document.getElementById('gridViewBtn');
-            const listBtn = document.getElementById('listViewBtn');
-            const performanceGrid = document.getElementById('performanceGrid');
-
-            if (viewType === 'grid') {
-                gridBtn.classList.add('bg-white/30');
-                listBtn.classList.remove('bg-white/30');
-                performanceGrid.className = 'grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6';
-            } else {
-                listBtn.classList.add('bg-white/30');
-                gridBtn.classList.remove('bg-white/30');
-                performanceGrid.className = 'grid grid-cols-1 gap-4';
-            }
-        }
-
-        function refreshCharts() {
-            dailyChart.update('resize');
-            treatmentChart.update('resize');
-            revenueChart?.update('resize');
-
-            // Show refresh animation
-            const refreshBtns = document.querySelectorAll('[onclick="refreshCharts()"]');
-            refreshBtns.forEach(btn => {
-                btn.innerHTML = '<i class="fas fa-spinner fa-spin ml-1"></i>تحديث...';
-                setTimeout(() => {
-                    btn.innerHTML = '<i class="fas fa-sync-alt ml-1"></i>تحديث';
-                }, 1000);
-            });
-        }
-
-        function resetFilters() {
-            document.querySelector('input[name="date_from"]').value = '<?= date('Y-m-01') ?>';
-            document.querySelector('input[name="date_to"]').value = '<?= date('Y-m-d') ?>';
-            document.querySelector('select[name="doctor_id"]').value = 'all';
-        }
-
-        function sortTable(tableType, column) {
-            alert(`سيتم ترتيب الجدول حسب ${column} قريباً`);
-        }
-
-        function fullscreenChart() {
-            alert('سيتم إضافة ميزة ملء الشاشة قريباً');
-        }
-
-        // Initialize when page loads
-        document.addEventListener('DOMContentLoaded', function() {
-            initializeCharts();
-
-            // Add loading animation effects
-            const cards = document.querySelectorAll('.fade-slide-in');
-            cards.forEach((card, index) => {
-                setTimeout(() => {
-                    card.style.opacity = '1';
-                    card.style.transform = 'translateY(0)';
-                }, index * 100);
-            });
         });
 
-        // Add smooth scrolling for anchor links
-        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
-            anchor.addEventListener('click', function (e) {
-                e.preventDefault();
-                document.querySelector(this.getAttribute('href')).scrollIntoView({
-                    behavior: 'smooth'
-                });
-            });
+        new Chart(document.getElementById('treatmentTypesChart'), {
+            type: 'doughnut',
+            data: {
+                labels: chartData.types,
+                datasets: [{ data: chartData.counts, backgroundColor: ['#2a78d6', '#0f9f8f', '#e8a317', '#d9534f', '#7c6bd6', '#0891b2', '#65a30d', '#ea580c', '#db2777', '#64748b'], borderColor: '#fff', borderWidth: 2 }]
+            },
+            options: { maintainAspectRatio: false, cutout: '62%', plugins: { legend: legend('bottom'), tooltip: { rtl: true, textDirection: 'rtl' } } }
         });
+
+        // ترتيب جدول الأنواع تنازلياً، وبالضغط ثانيةً تصاعدياً
+        document.querySelectorAll('#treatmentTable [data-sort]').forEach(button => button.addEventListener('click', () => {
+            const column = +button.dataset.sort, body = document.querySelector('#treatmentTable tbody');
+            const direction = button.dataset.direction === 'desc' ? 1 : -1;
+            button.dataset.direction = direction === 1 ? 'asc' : 'desc';
+            [...body.rows].sort((a, b) => direction * (a.cells[column].dataset.value - b.cells[column].dataset.value)).forEach(row => body.appendChild(row));
+        }));
     </script>
 </body>
-</html>
+</html>

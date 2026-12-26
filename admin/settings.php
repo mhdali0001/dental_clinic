@@ -495,7 +495,7 @@ $currentPage = 'settings';
                                     <span class="font-medium text-gray-900">${esc(option.name_ar)}</span>
                                     <div class="text-sm font-semibold text-green-600 mt-1">
                                         <i class="fas fa-money-bill-wave ml-1"></i>
-                                        ${price} ليرة سورية${option.price_unit === 'jaw' ? ' <span class="text-xs text-gray-500">(للفك الواحد)</span>' : ''}
+                                        ${price} ليرة سورية${option.price_unit === 'jaw' ? ' <span class="text-xs text-gray-500">(للفك الواحد)</span>' : option.price_unit === 'mouth' ? ' <span class="text-xs text-gray-500">(للفم كاملاً)</span>' : ''}
                                     </div>
                                 </div>
                                 <div class="flex items-center space-x-2 space-x-reverse">
@@ -948,6 +948,7 @@ $currentPage = 'settings';
                                     <select name="price_unit" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
                                         <option value="tooth">للسن الواحد (× عدد الأسنان)</option>
                                         <option value="jaw" ${data?.price_unit === 'jaw' ? 'selected' : ''}>للفك الواحد (× عدد الفكوك)</option>
+                                        <option value="mouth" ${data?.price_unit === 'mouth' ? 'selected' : ''}>للفم كاملاً (سعر ثابت، ويُحدَّد كل الأسنان)</option>
                                     </select>
                                 </div>
                             </div>
@@ -1294,7 +1295,7 @@ $currentPage = 'settings';
                                 <span class="flex items-center">
                                     <input type="text" class="price-input w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" inputmode="decimal" data-money dir="ltr" style="text-align: right;" autocomplete="off"
                                            value="${Number(option.price || 0)}" data-id="${option.id}" data-saved="${Number(option.price || 0)}">
-                                    <span class="text-sm text-gray-500 mr-2 whitespace-nowrap">ل.س${option.price_unit === 'jaw' ? ' / فك' : ''}</span>
+                                    <span class="text-sm text-gray-500 mr-2 whitespace-nowrap">ل.س${option.price_unit === 'jaw' ? ' / فك' : option.price_unit === 'mouth' ? ' / الفم' : ''}</span>
                                 </span>
                                 <small class="price-note block text-xs mt-1 text-gray-500"></small>
                             </label>`).join('')}

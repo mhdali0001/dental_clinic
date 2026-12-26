@@ -1,0 +1,57 @@
+/* صفحة تحليلات الإدارة (admin/analytics.php) */
+.an { color: #1f2937; font-variant-numeric: tabular-nums; }
+.an-card { min-width: 0; margin-bottom: 16px; padding: 18px; background: #fff; border: 1px solid #E2ECF8; border-radius: 16px; box-shadow: 0 4px 16px rgba(11, 94, 215, .07); }
+.an-card h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 1.05rem; font-weight: 800; }
+.an-card h2 i { color: #2a78d6; }
+.an-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+.an-head h2 { margin: 0; }
+.an-error { margin-bottom: 16px; padding: 12px 16px; border-radius: 12px; background: #FEE2E2; color: #991B1B; font-weight: 700; }
+.an-empty { padding-top: 12px; text-align: center; color: #64748b; }
+.an-btn { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 10px; background: #eaf2fc; color: #1d5fae; font-size: 13px; font-weight: 700; }
+.an-btn:hover { background: #dbe9fa; }
+
+.an-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
+.an-filters label { font-size: 13px; font-weight: 700; color: #475569; }
+.an-filters input, .an-filters select { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 6px 10px; border: 1.5px solid #E2ECF8; border-radius: 10px; background-color: #fff; }
+.an-filters button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 44px; border-radius: 10px; background: #0B5ED7; color: #fff; font-weight: 700; }
+
+.an-doctors { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.an-doctors .an-card { margin: 0; }
+.an-person { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.an-person h3 { font-size: 1.05rem; font-weight: 800; }
+.an-person p { font-size: 12.5px; color: #64748b; text-align: right; }
+.an-icon { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: #eaf2fc; color: #2a78d6; font-size: 1.1rem; }
+.an-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.an-stats > div { padding: 10px 12px; border-radius: 10px; background: #f8fbff; border: 1px solid #E2ECF8; }
+.an-stats > .is-wide { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.an-stats dt { font-size: 12.5px; color: #64748b; }
+.an-stats dd { font-size: 1.15rem; font-weight: 800; }
+
+.an-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.an-chart { position: relative; height: 320px; }
+
+.an-bar { display: block; height: 8px; overflow: hidden; border-radius: 4px; background: #EEF3FA; }
+.an-bar i { display: block; height: 100%; border-radius: 4px; background: #2a78d6; }
+.an-bar.is-good i { background: #16a34a; }
+.an-rate { display: flex; align-items: center; gap: 8px; }
+.an-rate .an-bar { width: 64px; }
+.an-pill { display: inline-block; min-width: 34px; padding: 2px 10px; border-radius: 999px; background: #F1F5F9; color: #334155; font-size: 13px; font-weight: 700; text-align: center; }
+.an-pill.is-good { background: #DCFCE7; color: #166534; }
+.an-pill.is-warn { background: #FEF3C7; color: #92400E; }
+.an-pill.is-bad { background: #FEE2E2; color: #991B1B; }
+
+.an-table table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.an-table th { padding: 10px; background: #F5F9FE; color: #64748b; font-size: 12px; text-align: right; white-space: nowrap; }
+.an-table th button { font: inherit; color: inherit; font-weight: 700; }
+.an-table th button:hover { color: #0B5ED7; }
+.an-table td { padding: 11px 10px; border-top: 1px solid #E2ECF8; white-space: nowrap; }
+.an-table tbody tr:hover { background: #f8fbff; }
+
+@media (max-width: 1023px) {
+    .an-pair { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 767px) {
+    .an-card { padding: 14px; }
+    .an-doctors { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .an-chart { height: 260px; }
+}
