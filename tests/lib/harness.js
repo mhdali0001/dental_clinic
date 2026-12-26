@@ -4,7 +4,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), crypto = r
 const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.resolve(process.env.EDSM_ROOT || path.join(__dirname, '..', '..'));
-const PORTS = { access: 8981, 'doctor-patients': 8982, 'doctor-treatments': 8983, nurse: 8984, admin: 8985, smoke: 8986, fixes: 8987, pwa: 8988, clinic: 8989, notify: 8990 };
+const PORTS = { access: 8981, 'doctor-patients': 8982, 'doctor-treatments': 8983, nurse: 8984, admin: 8985, smoke: 8986, fixes: 8987, pwa: 8988, clinic: 8989, notify: 8990, sections: 8991 };
 const APP = ['admin', 'api', 'assets', 'auth', 'config', 'doctor', 'includes', 'nurse', 'index.php', 'logout.php', 'manifest.webmanifest', 'sw.js', 'offline.html', '.env'];
 const CACHE = path.join(os.tmpdir(), 'edsm_test_cdn');
 

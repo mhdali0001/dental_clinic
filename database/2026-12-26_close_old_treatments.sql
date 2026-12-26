@@ -33,12 +33,15 @@ WHERE x.treatment_date < @cutoff
 
 -- 2) العلاج وكل مراحله مكتملة، وحالة الدفع "مدفوع"
 UPDATE treatments
-SET treatment_stages = CAST(
-        REPLACE(REPLACE(REPLACE(CAST(treatment_stages AS CHAR),
+-- دون CAST(... AS JSON) لأن MariaDB لا تدعمها. تُستبدل الصيغتان: MySQL تكتب مسافة بعد النقطتين، وMariaDB تحفظ نص PHP دونها.
+SET treatment_stages =
+        REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(CAST(treatment_stages AS CHAR),
             '"completed": false', '"completed": true'),
+            '"completed":false', '"completed":true'),
             '"completedDate": null', CONCAT('"completedDate": "', treatment_date, '"')),
-            '"current": true', '"current": false')
-        AS JSON),
+            '"completedDate":null', CONCAT('"completedDate":"', treatment_date, '"')),
+            '"current": true', '"current": false'),
+            '"current":true', '"current":false'),
     status = 'completed',
     completed_at = COALESCE(completed_at, TIMESTAMP(treatment_date, '12:00:00')),
     payment_status = IF(cost IS NULL, payment_status, 'paid'),
