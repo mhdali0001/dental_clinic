@@ -626,41 +626,6 @@ $currentPage = 'dashboard';
             location.reload();
         }, 600000);
         
-        // تنبيهات لوحة التحكم تُعرض في زاوية واحدة فوق بعضها
-        function dashboardToast(html, tone, ms) {
-            let box = document.querySelector('.edsm-toasts');
-            if (!box) { box = document.createElement('div'); box.className = 'edsm-toasts'; document.body.appendChild(box); }
-            const toast = document.createElement('div');
-            toast.className = 'edsm-toast edsm-toast-' + tone;
-            toast.innerHTML = html;
-            box.appendChild(toast);
-            setTimeout(() => toast.remove(), ms);
-        }
-
-        // إظهار تنبيه للحالات الطارئة في قائمة الانتظار
-        const emergencyPatients = <?= count(array_filter($waitingList, fn($p) => $p['priority'] === 'emergency')) ?>;
-        if (emergencyPatients > 0) {
-            dashboardToast(`<i class="fas fa-exclamation-triangle"></i><span>يوجد ${emergencyPatients} حالة طارئة في قائمة الانتظار!</span>`, 'danger', 5000);
-        }
-        
-        // تمييز العلاجات التي تحتاج متابعة
-        const followupCount = <?= $followupNeeded ?>;
-        if (followupCount > 0) {
-            console.log(`تذكير: يوجد ${followupCount} مريض يحتاج متابعة هذا الأسبوع`);
-        }
-
-        // إظهار تنبيهات المتابعة
-        const overdueFollowUps = <?= $followUpStats['overdue'] ?>;
-        const todayFollowUps = <?= $followUpStats['today'] ?>;
-
-        if (overdueFollowUps > 0) {
-            dashboardToast(`<i class="fas fa-exclamation-triangle"></i><span>يوجد ${overdueFollowUps} متابعة متأخرة!</span><a href="follow_ups.php?filter=overdue">عرض</a>`, 'danger', 8000);
-        }
-
-        if (todayFollowUps > 0) {
-            dashboardToast(`<i class="fas fa-calendar-check"></i><span>يوجد ${todayFollowUps} متابعة اليوم</span><a href="follow_ups.php?filter=today">عرض</a>`, 'teal', 6000);
-        }
-
         // إزالة مريض من قائمة الانتظار
         function removeFromWaitingList(waitingListId) {
             if (confirm('هل أنت متأكد من إزالة هذا المريض من قائمة الانتظار؟')) {

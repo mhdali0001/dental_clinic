@@ -16,6 +16,11 @@ function whatsappLink($phone, $message) {
     return $number === '' ? '' : 'https://wa.me/' . $number . '?text=' . rawurlencode($message);
 }
 
+// اسم الطبيب بلقب واحد، سواء كُتب اللقب في اسم الحساب أم لا
+function doctorTitle($name) {
+    return 'د. ' . preg_replace('/^\s*(?:د\s*\.|دكتورة?\s)\s*/u', '', (string)$name);
+}
+
 // $level: urgent | today | info
 function notificationItem($key, $level, $icon, $title, $body, $url, $extra = []) {
     return ['key' => $key, 'level' => $level, 'icon' => $icon, 'title' => $title, 'body' => $body, 'url' => $url] + $extra;
@@ -42,7 +47,7 @@ function buildNotifications(PDO $pdo, $user_id, $role) {
         foreach ($rows("SELECT c.id, u.full_name FROM staff_calls c JOIN users u ON u.id = c.doctor_id
                         WHERE c.done_at IS NULL AND DATE(c.created_at) = CURDATE() ORDER BY c.id") as $call) {
             $items[] = notificationItem('call:' . $call['id'], 'urgent', 'fas fa-bullhorn',
-                'أدخل المريض التالي — د. ' . $call['full_name'],
+                'أدخل المريض التالي — ' . doctorTitle($call['full_name']),
                 $waiting ? 'التالي: ' . $waiting[0]['name'] : 'لا يوجد أحد في قائمة الانتظار',
                 $waitingUrl, ['call' => (int)$call['id']]);
         }
@@ -52,7 +57,7 @@ function buildNotifications(PDO $pdo, $user_id, $role) {
         $labels = ['emergency' => 'حالة طارئة', 'urgent' => 'حالة مستعجلة'];
         $items[] = notificationItem('wait:' . $w['id'], isset($labels[$w['priority']]) ? 'urgent' : 'today', 'fas fa-user-clock',
             ($labels[$w['priority']] ?? 'في الانتظار') . ': ' . $w['name'],
-            'وصل منذ ' . (int)$w['minutes'] . ' دقيقة', $waitingUrl,
+            (int)$w['minutes'] ? 'وصل منذ ' . (int)$w['minutes'] . ' دقيقة' : 'وصل الآن', $waitingUrl,
             ['sound' => $w['priority'] === 'emergency' ? 'emergency' : 'soft']);
     }
 
@@ -95,7 +100,7 @@ function buildNotifications(PDO $pdo, $user_id, $role) {
                         WHERE f.status = 'pending' AND f.follow_up_date > CURDATE() AND f.created_at >= NOW() - INTERVAL 2 DAY
                         ORDER BY f.id DESC LIMIT 10") as $f) {
             $items[] = notificationItem('newfu:' . $f['id'], 'info', 'fas fa-user-plus',
-                'طلب متابعة من د. ' . $f['full_name'] . ': ' . $f['name'], trim($f['day'] . ' — ' . $f['follow_up_reason'], ' —'), $base . 'follow_ups.php');
+                'طلب متابعة من ' . doctorTitle($f['full_name']) . ': ' . $f['name'], trim($f['day'] . ' — ' . $f['follow_up_reason'], ' —'), $base . 'follow_ups.php');
         }
     }
 
